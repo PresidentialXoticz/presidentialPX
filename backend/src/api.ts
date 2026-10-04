@@ -1,0 +1,1434 @@
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
+import helmet from "helmet";
+import multer from "multer";
+import type { PoolClient } from "pg";
+import { z } from "zod";
+import { writeAuditEvent } from "./audit.js";
+import { getConfig } from "./config.js";
+import { createDatabase } from "./database.js";
+import { logger } from "./logger.js";
+import { createMailer } from "./mailer.js";
+import { createInboundQueue, createQueueConnection } from "./queue.js";
+import { inboundEmailSchema, verifyWebhookSignature } from "./inbound-email.js";
+import {
+  adaptMailgunInboundJson,
+  adaptPostmarkInbound,
+  adaptSendGridInbound,
+  verifyBasicAuthorization,
+  verifyMailgunJsonSignature,
+} from "./providers.js";
+import { createSquarePaymentLink, parseSquarePaymentEvent, verifySquareWebhookSignature } from "./square.js";
+import { orderInquirySchema, validateDesignUpload } from "./order-inquiry.js";
+
+const config = getConfig();
+const database = createDatabase(config);
+const redis = createQueueConnection(config);
+const queue = createInboundQueue(redis);
+const mailer = createMailer(config);
+const app = express();
+const s3 = new S3Client({
+  region: config.S3_REGION || undefined,
+  endpoint: config.S3_ENDPOINT || undefined,
+  forcePathStyle: config.S3_FORCE_PATH_STYLE,
+  ...(config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY
+    ? { credentials: { accessKeyId: config.S3_ACCESS_KEY_ID, secretAccessKey: config.S3_SECRET_ACCESS_KEY } }
+    : {}),
+});
+
+app.disable("x-powered-by");
+app.use(helmet());
+const configuredOrigins = config.API_CORS_ALLOWED_ORIGINS
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedBrowserOrigins = configuredOrigins.length
+  ? new Set(configuredOrigins)
+  : config.NODE_ENV === "production"
+    ? new Set<string>()
+    : new Set(["http://localhost:8081", "http://127.0.0.1:8081"]);
+app.use((request, response, next) => {
+  const origin = request.header("origin");
+  if (origin) {
+    if (!allowedBrowserOrigins.has(origin)) {
+      response.status(403).json({ error: "Website origin is not allowed" });
+      return;
+    }
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    response.setHeader("Vary", "Origin");
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  }
+  if (request.method === "OPTIONS") {
+    response.sendStatus(204);
+    return;
+  }
+  next();
+});
+
+const webhookLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const adminLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const orderInquiryLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const parseSendGridForm = multer({
+  storage: multer.memoryStorage(),
+  limits: { fields: 30, fieldSize: 256 * 1024, files: 0, parts: 30 },
+}).none();
+const parseOrderInquiryForm = multer({
+  storage: multer.memoryStorage(),
+  limits: { fields: 20, fieldSize: 4096, files: 1, fileSize: 10 * 1024 * 1024, parts: 21 },
+});
+
+const orderStorageConfigured = () => Boolean(config.S3_BUCKET && config.S3_REGION);
+
+const enqueueInboundEmail = async (email: Parameters<typeof queue.add>[1]) => {
+  const jobId = `inbound-${createHash("sha256").update(email.id).digest("hex")}`;
+  await queue.add("process-email", email, { jobId });
+  logger.info({ event: "webhook.accepted", jobId }, "Inbound email queued");
+  return jobId;
+};
+
+const requireProviderBasicAuth = (username: string, password: string) =>
+  (request: Request, response: Response, next: NextFunction) => {
+    if (verifyBasicAuthorization({
+      authorization: request.header("authorization"),
+      username,
+      password,
+    })) {
+      next();
+      return;
+    }
+    response.setHeader("WWW-Authenticate", 'Basic realm="Inbound email webhook"');
+    response.status(username && password ? 401 : 503).json({
+      error: username && password ? "Unauthorized webhook" : "Provider webhook is not configured",
+    });
+  };
+
+const acceptProviderEmail = async (
+  result: ReturnType<typeof adaptPostmarkInbound>,
+  provider: string,
+  response: Response,
+  acceptedStatus = 202,
+) => {
+  if (result.status === "unsupported_attachments") {
+    response.status(422).json({ error: "This webhook currently accepts email without attachments" });
+    return;
+  }
+  if (result.status === "invalid") {
+    response.status(400).json({ error: `Invalid ${provider} inbound email payload` });
+    return;
+  }
+  const jobId = await enqueueInboundEmail(result.email);
+  response.status(acceptedStatus).json({ status: "accepted", id: jobId });
+};
+
+const squareConfigured = () =>
+  Boolean(
+    config.SQUARE_ACCESS_TOKEN &&
+    config.SQUARE_LOCATION_ID &&
+    config.SQUARE_MERCHANT_ID &&
+    config.SQUARE_WEBHOOK_SIGNATURE_KEY &&
+    config.SQUARE_WEBHOOK_NOTIFICATION_URL,
+  );
+
+const makeSquarePaymentLink = async ({
+  quoteId,
+  description,
+  amountCents,
+}: {
+  quoteId: string;
+  description: string;
+  amountCents: number;
+}) =>
+  createSquarePaymentLink({
+    accessToken: config.SQUARE_ACCESS_TOKEN,
+    environment: config.SQUARE_ENVIRONMENT,
+    apiVersion: config.SQUARE_API_VERSION,
+    locationId: config.SQUARE_LOCATION_ID,
+    idempotencyKey: quoteId,
+    description,
+    amountCents,
+    currency: "USD",
+    redirectUrl: config.SQUARE_CHECKOUT_REDIRECT_URL,
+  });
+
+const createQuotePaymentRequest = async ({
+  quoteId,
+  amountCents,
+  paymentKind,
+  description,
+}: {
+  quoteId: string;
+  amountCents: number;
+  paymentKind: "full" | "deposit" | "installment";
+  description: string;
+}) => {
+  const paymentRequestId = randomUUID();
+  await database.pool.query(
+    `INSERT INTO quote_payment_links (id, quote_id, amount_cents, payment_kind)
+     VALUES ($1, $2, $3, $4)`,
+    [paymentRequestId, quoteId, amountCents, paymentKind],
+  );
+
+  try {
+    const squareLink = await makeSquarePaymentLink({
+      quoteId: paymentRequestId,
+      description,
+      amountCents,
+    });
+    await database.pool.query(
+      `UPDATE quote_payment_links
+       SET status = 'awaiting_payment',
+           square_order_id = $2,
+           square_payment_link_id = $3,
+           payment_url = $4
+       WHERE id = $1`,
+      [paymentRequestId, squareLink.orderId, squareLink.paymentLinkId, squareLink.paymentUrl],
+    );
+    await writeAuditEvent(database.pool, {
+      eventType: "quote.payment_link_created",
+      entityType: "quote_payment_link",
+      entityId: paymentRequestId,
+      metadata: { squareOrderId: squareLink.orderId, amountCents, paymentKind },
+    });
+    return { id: paymentRequestId, status: "awaiting_payment", paymentUrl: squareLink.paymentUrl };
+  } catch (error) {
+    await database.pool.query(
+      `UPDATE quote_payment_links SET status = 'payment_link_failed' WHERE id = $1`,
+      [paymentRequestId],
+    ).catch((updateError: unknown) => {
+      logger.error({ err: updateError, paymentRequestId }, "Could not update failed Square payment link");
+    });
+    throw error;
+  }
+};
+
+app.get("/healthz", (_request, response) => {
+  response.status(200).json({ status: "ok" });
+});
+
+app.get("/readyz", async (_request, response) => {
+  try {
+    await Promise.all([database.pool.query("SELECT 1"), redis.ping()]);
+    response.status(200).json({ status: "ready" });
+  } catch {
+    response.status(503).json({ status: "not_ready" });
+  }
+});
+
+app.post(
+  "/public/order-inquiries",
+  orderInquiryLimiter,
+  (_request, response, next) => {
+    if (!orderStorageConfigured()) {
+      response.status(503).json({ error: "Order submissions are not configured" });
+      return;
+    }
+    next();
+  },
+  parseOrderInquiryForm.single("design_file"),
+  async (request: Request, response: Response, next: NextFunction) => {
+    if (typeof request.body?.website === "string" && request.body.website.trim()) {
+      response.status(202).json({ status: "received" });
+      return;
+    }
+    const fields = orderInquirySchema.safeParse({
+      name: request.body?.name,
+      email: request.body?.email,
+      phone: request.body?.phone ?? "",
+      orderType: request.body?.orderType,
+      garment: request.body?.garment ?? "",
+      quantity: request.body?.quantity,
+      color: request.body?.color ?? "",
+      size: request.body?.size ?? "",
+      notes: request.body?.notes ?? "",
+      rush: request.body?.rush,
+    });
+    if (!fields.success) {
+      response.status(400).json({
+        error: "Check the order details and try again",
+        fields: fields.error.issues.map(({ path, message }) => ({ field: path[0], message })),
+      });
+      return;
+    }
+    const file = request.file;
+    if (!file) {
+      response.status(400).json({ error: "A design file is required" });
+      return;
+    }
+    const validatedFile = validateDesignUpload({
+      fileName: file.originalname,
+      buffer: file.buffer,
+    });
+    if (!validatedFile) {
+      response.status(400).json({ error: "Upload a valid PNG, JPG, PDF, AI, or SVG file smaller than 10 MB" });
+      return;
+    }
+
+    const inquiryId = randomUUID();
+    const objectKey = `order-inquiries/${inquiryId}/design.${validatedFile.extension}`;
+    try {
+      await s3.send(new PutObjectCommand({
+        Bucket: config.S3_BUCKET,
+        Key: objectKey,
+        Body: file.buffer,
+        ContentType: "application/octet-stream",
+      }));
+    } catch (error) {
+      logger.error({ err: error, inquiryId }, "Could not store order design upload");
+      await s3.send(new DeleteObjectCommand({
+        Bucket: config.S3_BUCKET,
+        Key: objectKey,
+      })).catch((cleanupError: unknown) => {
+        logger.error({ err: cleanupError, inquiryId }, "Could not clean up a failed order design upload");
+      });
+      response.status(502).json({ error: "The design upload could not be stored; please try again" });
+      return;
+    }
+
+    let client: PoolClient;
+    try {
+      client = await database.pool.connect();
+    } catch (error) {
+      await s3.send(new DeleteObjectCommand({
+        Bucket: config.S3_BUCKET,
+        Key: objectKey,
+      })).catch((cleanupError: unknown) => {
+        logger.error({ err: cleanupError, inquiryId }, "Could not clean up an unlinked order design upload");
+      });
+      next(error);
+      return;
+    }
+    let transactionOpen = false;
+    let commitAttempted = false;
+    try {
+      await client.query("BEGIN");
+      transactionOpen = true;
+      await client.query(
+        `INSERT INTO order_inquiries
+           (id, customer_name, customer_email, phone, order_type, garment,
+            quantity, color, size_details, notes, rush_order, design_object_key,
+            design_file_name, design_file_size)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [
+          inquiryId,
+          fields.data.name,
+          fields.data.email,
+          fields.data.phone,
+          fields.data.orderType,
+          fields.data.garment,
+          fields.data.quantity,
+          fields.data.color,
+          fields.data.size,
+          fields.data.notes,
+          fields.data.rush === "true",
+          objectKey,
+          validatedFile.safeFileName,
+          file.size,
+        ],
+      );
+      await client.query(
+        `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+         VALUES ('order.inquiry_received', 'order_inquiry', $1, $2::jsonb)
+         ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+        [inquiryId, JSON.stringify({
+          orderType: fields.data.orderType,
+          quantity: fields.data.quantity,
+          designFileSize: file.size,
+        })],
+      );
+      commitAttempted = true;
+      await client.query("COMMIT");
+      transactionOpen = false;
+      response.status(201).json({ id: inquiryId, status: "received" });
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
+      if (commitAttempted) {
+        logger.error({ err: error, inquiryId }, "Order submission commit outcome is uncertain; retaining design upload");
+      } else {
+        await s3.send(new DeleteObjectCommand({
+          Bucket: config.S3_BUCKET,
+          Key: objectKey,
+        })).catch((cleanupError: unknown) => {
+          logger.error({ err: cleanupError, inquiryId }, "Could not clean up an unlinked order design upload");
+        });
+      }
+      next(error);
+    } finally {
+      client.release();
+    }
+  },
+);
+
+app.post(
+  "/webhooks/inbound-email",
+  webhookLimiter,
+  express.raw({ type: "application/json", limit: "256kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    try {
+      if (!Buffer.isBuffer(request.body)) {
+        response.status(415).json({ error: "Expected application/json" });
+        return;
+      }
+      const validSignature = verifyWebhookSignature({
+        rawBody: request.body,
+        timestamp: request.header("x-webhook-timestamp"),
+        signature: request.header("x-webhook-signature"),
+        secret: config.INBOUND_WEBHOOK_SECRET,
+      });
+      if (!validSignature) {
+        response.status(401).json({ error: "Invalid webhook signature" });
+        return;
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(request.body.toString("utf8"));
+      } catch {
+        response.status(400).json({ error: "Invalid JSON payload" });
+        return;
+      }
+      const parsed = inboundEmailSchema.safeParse(payload);
+      if (!parsed.success) {
+        response.status(400).json({ error: "Invalid inbound email payload" });
+        return;
+      }
+
+      const email = {
+        ...parsed.data,
+        receivedAt: parsed.data.receivedAt ?? new Date().toISOString(),
+      };
+      const jobId = await enqueueInboundEmail(email);
+      response.status(202).json({ status: "accepted", id: jobId });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/webhooks/inbound-email/mailgun.json",
+  webhookLimiter,
+  express.raw({ type: "application/json", limit: "256kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    try {
+      if (!config.MAILGUN_WEBHOOK_SIGNING_KEY) {
+        response.status(503).json({ error: "Mailgun webhook is not configured" });
+        return;
+      }
+      if (!Buffer.isBuffer(request.body)) {
+        response.status(415).json({ error: "Expected application/json" });
+        return;
+      }
+      if (!verifyMailgunJsonSignature({
+        rawBody: request.body,
+        timestamp: request.header("x-mailgun-timestamp"),
+        signature: request.header("x-mailgun-signature"),
+        signingKey: config.MAILGUN_WEBHOOK_SIGNING_KEY,
+      })) {
+        response.status(401).json({ error: "Invalid Mailgun signature" });
+        return;
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(request.body.toString("utf8"));
+      } catch {
+        response.status(400).json({ error: "Invalid JSON payload" });
+        return;
+      }
+      await acceptProviderEmail(
+        adaptMailgunInboundJson({ payload, rawBody: request.body }),
+        "Mailgun",
+        response,
+        200,
+      );
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/webhooks/inbound-email/postmark",
+  webhookLimiter,
+  requireProviderBasicAuth(config.POSTMARK_WEBHOOK_USER, config.POSTMARK_WEBHOOK_PASSWORD),
+  express.raw({ type: "application/json", limit: "256kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    try {
+      if (!Buffer.isBuffer(request.body)) {
+        response.status(415).json({ error: "Expected application/json" });
+        return;
+      }
+      let payload: unknown;
+      try {
+        payload = JSON.parse(request.body.toString("utf8"));
+      } catch {
+        response.status(400).json({ error: "Invalid JSON payload" });
+        return;
+      }
+      await acceptProviderEmail(adaptPostmarkInbound(payload), "Postmark", response, 200);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/webhooks/inbound-email/sendgrid",
+  webhookLimiter,
+  requireProviderBasicAuth(config.SENDGRID_WEBHOOK_USER, config.SENDGRID_WEBHOOK_PASSWORD),
+  (request: Request, response: Response, next: NextFunction) => {
+    if (request.is("multipart/form-data")) {
+      parseSendGridForm(request, response, next);
+      return;
+    }
+    express.urlencoded({ extended: false, limit: "256kb", parameterLimit: 30 })(
+      request,
+      response,
+      next,
+    );
+  },
+  async (request: Request, response: Response, next: NextFunction) => {
+    try {
+      await acceptProviderEmail(adaptSendGridInbound(request.body), "SendGrid", response, 200);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/webhooks/square/payments",
+  webhookLimiter,
+  express.raw({ type: "application/json", limit: "256kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    try {
+      if (
+        !config.SQUARE_MERCHANT_ID ||
+        !config.SQUARE_WEBHOOK_SIGNATURE_KEY ||
+        !config.SQUARE_WEBHOOK_NOTIFICATION_URL
+      ) {
+        response.status(503).json({ error: "Square webhook signature, URL, and merchant are not configured" });
+        return;
+      }
+      if (!Buffer.isBuffer(request.body)) {
+        response.status(415).json({ error: "Expected application/json" });
+        return;
+      }
+      if (!verifySquareWebhookSignature({
+        rawBody: request.body,
+        signature: request.header("x-square-hmacsha256-signature"),
+        signatureKey: config.SQUARE_WEBHOOK_SIGNATURE_KEY,
+        notificationUrl: config.SQUARE_WEBHOOK_NOTIFICATION_URL,
+      })) {
+        response.status(401).json({ error: "Invalid Square webhook signature" });
+        return;
+      }
+
+      let rawEvent: unknown;
+      try {
+        rawEvent = JSON.parse(request.body.toString("utf8"));
+      } catch {
+        response.status(400).json({ error: "Invalid JSON payload" });
+        return;
+      }
+      const event = parseSquarePaymentEvent(rawEvent);
+      if (!event) {
+        response.status(400).json({ error: "Invalid Square event payload" });
+        return;
+      }
+      if (config.SQUARE_MERCHANT_ID && event.merchantId !== config.SQUARE_MERCHANT_ID) {
+        response.status(401).json({ error: "Square merchant does not match configuration" });
+        return;
+      }
+
+      const client = await database.pool.connect();
+      try {
+        await client.query("BEGIN");
+        const insertedEvent = await client.query(
+          `INSERT INTO square_webhook_events (event_id, event_type)
+           VALUES ($1, $2)
+           ON CONFLICT (event_id) DO NOTHING
+           RETURNING event_id`,
+          [event.eventId, event.eventType],
+        );
+        if (!insertedEvent.rowCount) {
+          await client.query("COMMIT");
+          response.status(200).json({ status: "duplicate_ignored" });
+          return;
+        }
+
+        const payment = event.payment;
+        if (event.eventType === "payment.updated" && payment?.status === "COMPLETED" && payment.order_id) {
+          const paymentRequestResult = await client.query<{
+            id: string;
+            quote_id: string;
+            amount_cents: string;
+            currency: string;
+            payment_status: string;
+            square_payment_id: string | null;
+            quote_status: string;
+            paid_amount_cents: string;
+            total_amount_cents: string;
+          }>(
+            `SELECT p.id, p.quote_id, p.amount_cents, p.status AS payment_status,
+                    p.square_payment_id, q.currency, q.status AS quote_status,
+                    q.paid_amount_cents, q.total_amount_cents
+             FROM quote_payment_links p
+             JOIN customer_quotes q ON q.id = p.quote_id
+             WHERE p.square_order_id = $1
+             FOR UPDATE OF p, q`,
+            [payment.order_id],
+          );
+          const paymentRequest = paymentRequestResult.rows[0];
+          if (!paymentRequest) {
+            await client.query(
+              `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+               VALUES ('payment.unmatched', 'square_order', $1, $2::jsonb)
+               ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+              [payment.order_id, JSON.stringify({ eventId: event.eventId })],
+            );
+          } else if (
+            !payment.amount_money ||
+            payment.amount_money.amount !== Number(paymentRequest.amount_cents) ||
+            payment.amount_money.currency !== paymentRequest.currency ||
+            Number(paymentRequest.paid_amount_cents) + payment.amount_money.amount >
+              Number(paymentRequest.total_amount_cents)
+          ) {
+            await client.query(
+              `UPDATE quote_payment_links SET status = 'payment_review_required'
+               WHERE id = $1 AND status <> 'paid'`,
+              [paymentRequest.id],
+            );
+            await client.query(
+              `UPDATE customer_quotes
+               SET status = 'payment_review_required', updated_at = now()
+               WHERE id = $1`,
+              [paymentRequest.quote_id],
+            );
+            await client.query(
+              `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+               VALUES ('payment.amount_mismatch', 'quote_payment_link', $1, $2::jsonb)
+               ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+              [paymentRequest.id, JSON.stringify({
+                eventId: event.eventId,
+                paymentId: payment.id,
+                receivedAmount: payment.amount_money?.amount ?? null,
+                receivedCurrency: payment.amount_money?.currency ?? null,
+              })],
+            );
+          } else if (paymentRequest.quote_status === "payment_review_required") {
+            await client.query(
+              `UPDATE quote_payment_links SET status = 'payment_review_required'
+               WHERE id = $1 AND status <> 'paid'`,
+              [paymentRequest.id],
+            );
+            await client.query(
+              `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+               VALUES ('payment.review_required_payment_received', 'square_payment', $1, $2::jsonb)
+               ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+              [payment.id, JSON.stringify({
+                quotePaymentLinkId: paymentRequest.id,
+                eventId: event.eventId,
+                amountCents: payment.amount_money?.amount,
+              })],
+            );
+          } else if (
+            paymentRequest.payment_status === "paid" &&
+            paymentRequest.square_payment_id !== payment.id
+          ) {
+            await client.query(
+              `UPDATE quote_payment_links SET status = 'payment_review_required'
+               WHERE id = $1`,
+              [paymentRequest.id],
+            );
+            await client.query(
+              `UPDATE customer_quotes
+               SET status = 'payment_review_required', updated_at = now()
+               WHERE id = $1`,
+              [paymentRequest.quote_id],
+            );
+            await client.query(
+              `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+               VALUES ('payment.reused_link_payment', 'square_payment', $1, $2::jsonb)
+               ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+              [payment.id, JSON.stringify({
+                quotePaymentLinkId: paymentRequest.id,
+                eventId: event.eventId,
+                originalPaymentId: paymentRequest.square_payment_id,
+                amountCents: payment.amount_money?.amount,
+              })],
+            );
+          } else if (paymentRequest.payment_status === "awaiting_payment") {
+            await client.query(
+              `UPDATE quote_payment_links
+               SET status = 'paid', square_payment_id = $2, paid_at = now()
+               WHERE id = $1`,
+              [paymentRequest.id, payment.id],
+            );
+            const newPaidAmount = Number(paymentRequest.paid_amount_cents) +
+              payment.amount_money.amount;
+            const newQuoteStatus = newPaidAmount === Number(paymentRequest.total_amount_cents)
+              ? "paid"
+              : "partially_paid";
+            await client.query(
+              `UPDATE customer_quotes
+               SET paid_amount_cents = $2,
+                   status = $3,
+                   paid_at = CASE WHEN $3 = 'paid' THEN now() ELSE NULL END,
+                   updated_at = now()
+               WHERE id = $1`,
+              [paymentRequest.quote_id, newPaidAmount, newQuoteStatus],
+            );
+            await client.query(
+              `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+               VALUES ('payment.completed', 'quote_payment_link', $1, $2::jsonb)
+               ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+              [paymentRequest.id, JSON.stringify({ eventId: event.eventId, paymentId: payment.id })],
+            );
+          }
+        }
+        await client.query("COMMIT");
+        response.status(200).json({ status: "received" });
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+const requireAdmin = (request: Request, response: Response, next: NextFunction) => {
+  const authorization = request.header("authorization");
+  const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
+  const expected = Buffer.from(config.ADMIN_API_TOKEN);
+  const received = Buffer.from(token);
+  const authorized =
+    received.length === expected.length && timingSafeEqual(received, expected);
+  if (!authorized) {
+    response.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  next();
+};
+
+app.get(
+  "/admin/order-inquiries",
+  adminLimiter,
+  requireAdmin,
+  async (_request, response, next) => {
+    try {
+      const result = await database.pool.query(
+        `SELECT id, customer_name, customer_email, phone, order_type, garment,
+                quantity, color, size_details, notes, rush_order,
+                design_file_name, design_file_size, received_at
+         FROM order_inquiries
+         ORDER BY received_at DESC
+         LIMIT 100`,
+      );
+      response.json({ inquiries: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.get(
+  "/admin/order-inquiries/:id/design",
+  adminLimiter,
+  requireAdmin,
+  async (request: Request, response: Response, next: NextFunction) => {
+    const inquiryId = request.params.id;
+    if (typeof inquiryId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inquiryId)) {
+      response.status(400).json({ error: "Invalid order inquiry ID" });
+      return;
+    }
+    try {
+      const result = await database.pool.query<{
+        design_object_key: string;
+        design_file_name: string;
+      }>(
+        `SELECT design_object_key, design_file_name
+         FROM order_inquiries
+         WHERE id = $1`,
+        [inquiryId],
+      );
+      const inquiry = result.rows[0];
+      if (!inquiry) {
+        response.status(404).json({ error: "Order inquiry not found" });
+        return;
+      }
+      const object = await s3.send(new GetObjectCommand({
+        Bucket: config.S3_BUCKET,
+        Key: inquiry.design_object_key,
+      }));
+      if (!object.Body) {
+        response.status(404).json({ error: "Design file is unavailable" });
+        return;
+      }
+      const fileContents = Buffer.from(await object.Body.transformToByteArray());
+      await writeAuditEvent(database.pool, {
+        eventType: "order.design_downloaded",
+        entityType: "order_inquiry",
+        entityId: inquiryId,
+        metadata: { designFileSize: fileContents.length },
+      });
+      const downloadName = inquiry.design_file_name.replace(/[^\w.-]/g, "_");
+      response.setHeader("Content-Type", "application/octet-stream");
+      response.setHeader("X-Content-Type-Options", "nosniff");
+      response.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${downloadName}"; filename*=UTF-8''${encodeURIComponent(inquiry.design_file_name)}`,
+      );
+      response.send(fileContents);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+const quoteSchema = z.object({
+  customerName: z.string().trim().min(2).max(100),
+  customerEmail: z.string().trim().email().max(254),
+  description: z.string().trim().min(3).max(500),
+  totalAmountCents: z.number().int().safe().min(1).max(100_000_000),
+  firstPaymentAmountCents: z.number().int().safe().min(1).max(100_000_000),
+  firstPaymentKind: z.enum(["full", "deposit"]),
+}).strict().superRefine((quote, context) => {
+  if (quote.firstPaymentAmountCents > quote.totalAmountCents) {
+    context.addIssue({
+      code: "custom",
+      message: "Payment amount cannot exceed the approved quote total",
+      path: ["firstPaymentAmountCents"],
+    });
+  }
+  if (quote.firstPaymentKind === "full" && quote.firstPaymentAmountCents !== quote.totalAmountCents) {
+    context.addIssue({
+      code: "custom",
+      message: "Full payment must equal the approved quote total",
+      path: ["firstPaymentAmountCents"],
+    });
+  }
+  if (quote.firstPaymentKind === "deposit" && quote.firstPaymentAmountCents >= quote.totalAmountCents) {
+    context.addIssue({
+      code: "custom",
+      message: "Deposit must be less than the approved quote total",
+      path: ["firstPaymentAmountCents"],
+    });
+  }
+});
+
+app.get("/admin/quotes", adminLimiter, requireAdmin, async (_request, response, next) => {
+  try {
+    const result = await database.pool.query(
+      `SELECT q.id, q.customer_name, q.customer_email, q.description,
+              q.total_amount_cents, q.paid_amount_cents, q.currency, q.status,
+              q.created_at, q.paid_at,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'id', p.id,
+                  'amount_cents', p.amount_cents,
+                  'payment_kind', p.payment_kind,
+                  'status', p.status,
+                  'payment_url', p.payment_url,
+                  'customer_email_status', p.customer_email_status,
+                  'created_at', p.created_at,
+                  'paid_at', p.paid_at
+                ) ORDER BY p.created_at)
+                FROM quote_payment_links p
+                WHERE p.quote_id = q.id
+              ), '[]'::json) AS payments
+       FROM customer_quotes AS q
+       ORDER BY q.created_at DESC
+       LIMIT 100`,
+    );
+    response.json({ quotes: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(
+  "/admin/quotes",
+  adminLimiter,
+  requireAdmin,
+  express.json({ limit: "12kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    const input = quoteSchema.safeParse(request.body);
+    if (!input.success) {
+      response.status(400).json({ error: "Invalid quote details", details: input.error.issues.map(({ path, message }) => ({ path, message })) });
+      return;
+    }
+    if (!squareConfigured()) {
+      response.status(503).json({ error: "Square checkout and signed payment webhook are not fully configured" });
+      return;
+    }
+
+    const quote = input.data;
+    const quoteId = randomUUID();
+    let quoteSaved = false;
+    try {
+      await database.pool.query(
+        `INSERT INTO customer_quotes
+           (id, customer_name, customer_email, description,
+            total_amount_cents)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          quoteId,
+          quote.customerName,
+          quote.customerEmail,
+          quote.description,
+          quote.totalAmountCents,
+        ],
+      );
+      quoteSaved = true;
+      await writeAuditEvent(database.pool, {
+        eventType: "quote.approved",
+        entityType: "customer_quote",
+        entityId: quoteId,
+        metadata: { totalAmountCents: quote.totalAmountCents },
+      });
+
+      const paymentLink = await createQuotePaymentRequest({
+        quoteId,
+        description: quote.description,
+        amountCents: quote.firstPaymentAmountCents,
+        paymentKind: quote.firstPaymentKind,
+      });
+      response.status(201).json({
+        id: quoteId,
+        status: "awaiting_payment",
+        totalAmountCents: quote.totalAmountCents,
+        payment: paymentLink,
+      });
+    } catch (error) {
+      if (!quoteSaved) {
+        next(error);
+        return;
+      }
+      logger.error({ err: error, quoteId }, "Could not create initial Square payment link");
+      response.status(502).json({ error: "Quote was saved but its Square payment link could not be created", quoteId });
+    }
+  },
+);
+
+app.post(
+  "/admin/quotes/:id/payment-links",
+  adminLimiter,
+  requireAdmin,
+  express.json({ limit: "2kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    const quoteId = request.params.id;
+    if (typeof quoteId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(quoteId)) {
+      response.status(400).json({ error: "Invalid quote ID" });
+      return;
+    }
+    if (!squareConfigured()) {
+      response.status(503).json({ error: "Square checkout and signed payment webhook are not fully configured" });
+      return;
+    }
+    const input = z.object({
+      amountCents: z.number().int().safe().min(1).max(100_000_000),
+    }).strict().safeParse(request.body);
+    if (!input.success) {
+      response.status(400).json({ error: "Provide a valid payment amount in cents" });
+      return;
+    }
+    const client = await database.pool.connect();
+    let paymentRequestId: string | undefined;
+    let description = "";
+    let paymentKind: "full" | "deposit" | "installment" = "installment";
+    try {
+      await client.query("BEGIN");
+      const result = await client.query<{
+        id: string;
+        description: string;
+        total_amount_cents: string;
+        paid_amount_cents: string;
+        currency: string;
+        status: string;
+      }>(
+        `SELECT id, description, total_amount_cents, paid_amount_cents, currency, status
+         FROM customer_quotes WHERE id = $1 FOR UPDATE`,
+        [quoteId],
+      );
+      const quote = result.rows[0];
+      if (!quote) {
+        await client.query("ROLLBACK");
+        response.status(404).json({ error: "Quote not found" });
+        return;
+      }
+      if (quote.status === "paid" || quote.status === "payment_review_required") {
+        await client.query("ROLLBACK");
+        response.status(409).json({ error: "This quote cannot accept additional payments" });
+        return;
+      }
+      const unresolved = await client.query(
+        `SELECT 1 FROM quote_payment_links
+         WHERE quote_id = $1 AND status IN ('payment_link_pending', 'payment_link_failed')
+         LIMIT 1`,
+        [quoteId],
+      );
+      if (unresolved.rowCount) {
+        await client.query("ROLLBACK");
+        response.status(409).json({ error: "Retry or resolve the existing failed payment link before creating another" });
+        return;
+      }
+      const reserved = await client.query<{ amount_cents: string }>(
+        `SELECT COALESCE(SUM(amount_cents), 0)::text AS amount_cents
+         FROM quote_payment_links
+         WHERE quote_id = $1 AND status = 'awaiting_payment'`,
+        [quoteId],
+      );
+      const available = Number(quote.total_amount_cents) -
+        Number(quote.paid_amount_cents) -
+        Number(reserved.rows[0]?.amount_cents ?? "0");
+      if (input.data.amountCents > available) {
+        await client.query("ROLLBACK");
+        response.status(400).json({ error: "Payment amount exceeds the unpaid, unreserved quote balance" });
+        return;
+      }
+      paymentKind = quote.paid_amount_cents === "0" &&
+        Number(quote.paid_amount_cents) + input.data.amountCents === Number(quote.total_amount_cents)
+        ? "full"
+        : quote.paid_amount_cents === "0" ? "deposit" : "installment";
+      description = quote.description;
+      paymentRequestId = randomUUID();
+      await client.query(
+        `INSERT INTO quote_payment_links (id, quote_id, amount_cents, payment_kind)
+         VALUES ($1, $2, $3, $4)`,
+        [paymentRequestId, quoteId, input.data.amountCents, paymentKind],
+      );
+      await client.query("COMMIT");
+
+      const squareLink = await makeSquarePaymentLink({
+        quoteId: paymentRequestId,
+        description,
+        amountCents: input.data.amountCents,
+      });
+      await database.pool.query(
+        `UPDATE quote_payment_links
+         SET status = 'awaiting_payment',
+             square_order_id = $2,
+             square_payment_link_id = $3,
+             payment_url = $4
+         WHERE id = $1`,
+        [paymentRequestId, squareLink.orderId, squareLink.paymentLinkId, squareLink.paymentUrl],
+      );
+      await writeAuditEvent(database.pool, {
+        eventType: "quote.payment_link_created",
+        entityType: "quote_payment_link",
+        entityId: paymentRequestId,
+        metadata: { squareOrderId: squareLink.orderId, amountCents: input.data.amountCents, paymentKind },
+      });
+      response.status(201).json({
+        id: paymentRequestId,
+        quoteId,
+        status: "awaiting_payment",
+        paymentUrl: squareLink.paymentUrl,
+      });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      if (paymentRequestId) {
+        const failedRequest = await database.pool.query(
+          `UPDATE quote_payment_links SET status = 'payment_link_failed'
+           WHERE id = $1 RETURNING id`,
+          [paymentRequestId],
+        ).catch((updateError: unknown) => {
+          logger.error({ err: updateError, paymentRequestId }, "Could not update failed payment request");
+          return undefined;
+        });
+        if (failedRequest?.rowCount) {
+          response.status(502).json({ error: "Payment link creation failed; retry the same request", paymentRequestId });
+        } else {
+          next(error);
+        }
+      } else {
+        next(error);
+      }
+    } finally {
+      client.release();
+    }
+  },
+);
+
+app.post(
+  "/admin/payment-links/:id/regenerate",
+  adminLimiter,
+  requireAdmin,
+  async (request: Request, response: Response, next: NextFunction) => {
+    const paymentRequestId = request.params.id;
+    if (typeof paymentRequestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentRequestId)) {
+      response.status(400).json({ error: "Invalid payment link ID" });
+      return;
+    }
+    if (!squareConfigured()) {
+      response.status(503).json({ error: "Square checkout and signed payment webhook are not fully configured" });
+      return;
+    }
+    try {
+      const result = await database.pool.query<{
+        id: string;
+        description: string;
+        amount_cents: string;
+        payment_kind: string;
+        status: string;
+        payment_url: string | null;
+      }>(
+        `SELECT p.id, q.description, p.amount_cents, p.payment_kind, p.status, p.payment_url
+         FROM quote_payment_links p
+         JOIN customer_quotes q ON q.id = p.quote_id
+         WHERE p.id = $1`,
+        [paymentRequestId],
+      );
+      const payment = result.rows[0];
+      if (!payment) {
+        response.status(404).json({ error: "Payment request not found" });
+        return;
+      }
+      if (payment.payment_url && payment.status === "awaiting_payment") {
+        response.json({ id: payment.id, status: payment.status, paymentUrl: payment.payment_url });
+        return;
+      }
+      if (!["payment_link_failed", "payment_link_pending"].includes(payment.status)) {
+        response.status(409).json({ error: "This payment request cannot be retried" });
+        return;
+      }
+      const squareLink = await makeSquarePaymentLink({
+        quoteId: payment.id,
+        description: payment.description,
+        amountCents: Number(payment.amount_cents),
+      });
+      await database.pool.query(
+        `UPDATE quote_payment_links
+         SET status = 'awaiting_payment',
+             square_order_id = $2,
+             square_payment_link_id = $3,
+             payment_url = $4
+         WHERE id = $1`,
+        [payment.id, squareLink.orderId, squareLink.paymentLinkId, squareLink.paymentUrl],
+      );
+      response.json({ id: payment.id, status: "awaiting_payment", paymentUrl: squareLink.paymentUrl });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/admin/payment-links/:id/send",
+  adminLimiter,
+  requireAdmin,
+  async (request: Request, response: Response, next: NextFunction) => {
+    const paymentRequestId = request.params.id;
+    if (typeof paymentRequestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentRequestId)) {
+      response.status(400).json({ error: "Invalid payment link ID" });
+      return;
+    }
+    if (!mailer.enabled) {
+      response.status(503).json({ error: "Email sending is disabled or SMTP is not configured" });
+      return;
+    }
+    const client = await database.pool.connect();
+    let claimed = false;
+    let transactionOpen = false;
+    try {
+      await client.query("BEGIN");
+      transactionOpen = true;
+      const result = await client.query<{
+        id: string;
+        quote_id: string;
+        customer_name: string;
+        customer_email: string;
+        description: string;
+        total_amount_cents: string;
+        paid_amount_cents: string;
+        amount_cents: string;
+        payment_kind: string;
+        payment_url: string;
+      }>(
+        `SELECT p.id, p.quote_id, q.customer_name, q.customer_email, q.description,
+                q.total_amount_cents, q.paid_amount_cents,
+                p.amount_cents, p.payment_kind, p.payment_url
+         FROM quote_payment_links p
+         JOIN customer_quotes q ON q.id = p.quote_id
+         WHERE p.id = $1 AND p.status = 'awaiting_payment'
+           AND p.customer_email_status = 'not_sent'
+         FOR UPDATE OF p`,
+        [paymentRequestId],
+      );
+      const payment = result.rows[0];
+      if (!payment) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        response.status(404).json({ error: "Pending payment link not found or already emailed" });
+        return;
+      }
+      await client.query(
+        `UPDATE quote_payment_links SET customer_email_status = 'sending' WHERE id = $1`,
+        [payment.id],
+      );
+      await client.query("COMMIT");
+      transactionOpen = false;
+      claimed = true;
+
+      const dollars = (amount: string) => (Number(amount) / 100).toLocaleString("en-US", {
+        style: "currency",
+        currency: "USD",
+      });
+      const amountDue = Number(payment.amount_cents);
+      const balanceAfterPayment = Number(payment.total_amount_cents) -
+        Number(payment.paid_amount_cents) - amountDue;
+      const dueText = payment.payment_kind === "deposit"
+        ? `Deposit due now: ${dollars(payment.amount_cents)}. Estimated remaining quote balance after this payment: ${dollars(String(balanceAfterPayment))}.`
+        : `Payment due now: ${dollars(payment.amount_cents)}.`;
+      await mailer.sendReply({
+        to: payment.customer_email,
+        subject: "Approved custom order quote from Presidential Xoticz",
+        text: [
+          `Hello ${payment.customer_name},`,
+          "",
+          "Your custom order quote has been approved.",
+          "",
+          `Order: ${payment.description}`,
+          `Approved quote total: ${dollars(payment.total_amount_cents)}`,
+          `Previously paid: ${dollars(payment.paid_amount_cents)}`,
+          dueText,
+          "",
+          "Pay securely using Square:",
+          payment.payment_url,
+          "",
+          "Your payment status updates after Square confirms the payment. Reply to this email if you have questions.",
+          "",
+          "Presidential Xoticz",
+        ].join("\n"),
+      });
+      await client.query("BEGIN");
+      transactionOpen = true;
+      await client.query(
+        `UPDATE quote_payment_links SET customer_email_status = 'sent' WHERE id = $1`,
+        [payment.id],
+      );
+      await client.query(
+        `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+         VALUES ('quote.payment_link_emailed', 'quote_payment_link', $1, '{"humanApproved":true}'::jsonb)
+         ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+        [payment.id],
+      );
+      await client.query("COMMIT");
+      transactionOpen = false;
+      response.json({ status: "sent", id: payment.id });
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
+      if (claimed) {
+        await database.pool.query(
+          `UPDATE quote_payment_links
+           SET customer_email_status = 'send_uncertain'
+           WHERE id = $1 AND customer_email_status = 'sending'`,
+          [paymentRequestId],
+        ).catch((updateError: unknown) => {
+          logger.error({ err: updateError, paymentRequestId }, "Could not mark payment email result uncertain");
+        });
+      }
+      next(error);
+    } finally {
+      client.release();
+    }
+  },
+);
+
+app.get("/admin/replies/pending", adminLimiter, requireAdmin, async (_request, response, next) => {
+  try {
+    const result = await database.pool.query(
+      `SELECT d.id, d.recipient_email, d.subject AS draft_subject,
+              d.body_text AS draft_body_text, d.created_at,
+              i.sender_email, i.subject AS inbound_subject,
+              i.body_text AS inbound_body_text
+       FROM email_reply_drafts d
+       JOIN inbound_emails i ON i.id = d.inbound_email_id
+       WHERE d.status = 'pending_review'
+       ORDER BY d.created_at ASC
+       LIMIT 100`,
+    );
+    response.json({ replies: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(
+  "/admin/replies/:id/send",
+  adminLimiter,
+  requireAdmin,
+  express.json({ limit: "12kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    const draftId = request.params.id;
+    if (typeof draftId !== "string") {
+      response.status(400).json({ error: "Invalid reply ID" });
+      return;
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draftId)) {
+      response.status(400).json({ error: "Invalid reply ID" });
+      return;
+    }
+    if (!mailer.enabled) {
+      response.status(503).json({ error: "Email sending is disabled or SMTP is not configured" });
+      return;
+    }
+    const approval = z.object({
+      subject: z.string().min(1).max(500),
+      bodyText: z.string().min(1).max(8_000),
+    }).strict().safeParse(request.body);
+    if (!approval.success) {
+      response.status(400).json({ error: "Reviewed subject and bodyText are required" });
+      return;
+    }
+
+    const client = await database.pool.connect();
+    let locked = false;
+    let transactionOpen = false;
+    try {
+      await client.query("BEGIN");
+      transactionOpen = true;
+      const result = await client.query<{
+        id: string;
+        recipient_email: string;
+      }>(
+        `SELECT id, recipient_email
+         FROM email_reply_drafts
+         WHERE id = $1 AND status = 'pending_review'
+         FOR UPDATE`,
+        [draftId],
+      );
+      const draft = result.rows[0];
+      if (!draft) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        response.status(404).json({ error: "Pending reply draft not found" });
+        return;
+      }
+
+      await client.query(
+        `UPDATE email_reply_drafts
+         SET status = 'sending', subject = $2, body_text = $3
+         WHERE id = $1`,
+        [draft.id, approval.data.subject, approval.data.bodyText],
+      );
+      await client.query("COMMIT");
+      transactionOpen = false;
+      locked = true;
+
+      const providerMessageId = await mailer.sendReply({
+        to: draft.recipient_email,
+        subject: approval.data.subject,
+        text: approval.data.bodyText,
+      });
+
+      await client.query("BEGIN");
+      transactionOpen = true;
+      await client.query(
+        `UPDATE email_reply_drafts SET status = 'sent', sent_at = now() WHERE id = $1`,
+        [draft.id],
+      );
+      await client.query(
+        `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+         VALUES ($1, $2, $3, $4::jsonb)
+         ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+        [
+          "reply.sent",
+          "email_reply_draft",
+          draft.id,
+          JSON.stringify({ providerMessageId, humanApproved: true }),
+        ],
+      );
+      await client.query("COMMIT");
+      transactionOpen = false;
+      response.json({ status: "sent", id: draft.id });
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
+      if (locked) {
+        await database.pool.query(
+          `WITH changed AS (
+             UPDATE email_reply_drafts
+             SET status = 'send_uncertain'
+             WHERE id = $1 AND status = 'sending'
+             RETURNING id
+           )
+           INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+           SELECT 'reply.send_uncertain', 'email_reply_draft', id, '{"humanApproved":true}'::jsonb
+           FROM changed
+           ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+          [draftId],
+        ).catch((updateError: unknown) => {
+          logger.error({ err: updateError, draftId }, "Could not mark email send outcome as uncertain");
+        });
+      }
+      next(error);
+    } finally {
+      client.release();
+    }
+  },
+);
+
+app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+  logger.error({ err: error }, "API request failed");
+  if (response.headersSent) return;
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      response.status(413).json({ error: "Design files must be 10 MB or smaller" });
+      return;
+    }
+    if (error.code === "LIMIT_UNEXPECTED_FILE" && _request.path === "/webhooks/inbound-email/sendgrid") {
+      response.status(422).json({ error: "SendGrid attachments are not yet supported by this worker" });
+      return;
+    }
+    response.status(400).json({ error: "Invalid multipart form submission" });
+    return;
+  }
+  const isTooLarge =
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    error.status === 413;
+  const status = isTooLarge ? 413 : 500;
+  response.status(status).json({ error: status === 413 ? "Payload too large" : "Internal server error" });
+});
+
+const server = app.listen(config.API_PORT, () => {
+  logger.info({ port: config.API_PORT }, "Webhook API listening");
+});
+
+const shutdown = async (signal: string) => {
+  logger.info({ signal }, "Shutting down API");
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }).catch((error: unknown) => {
+    logger.error({ err: error }, "Could not close the HTTP server cleanly");
+  });
+  await Promise.all([queue.close(), redis.quit(), database.close(), mailer.close()]);
+  s3.destroy();
+};
+
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));

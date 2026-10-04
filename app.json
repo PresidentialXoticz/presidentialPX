@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Presidential Xoticz",
+    "slug": "presidential-xoticz",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "assetBundlePatterns": ["**/*"],
+    "web": {
+      "bundler": "metro",
+      "name": "Custom Clothing & Printing Services | Presidential Xoticz",
+      "shortName": "PXoticz",
+      "description": "Explore custom apparel and DTF printing for shirts, hoodies, drinkware, and bulk orders. Inclusive fit, durable prints, and custom designs for everyone.",
+      "lang": "en",
+      "themeColor": "#10171f"
+    }
+  }
+}

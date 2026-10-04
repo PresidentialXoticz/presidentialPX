@@ -1,0 +1,128 @@
+import { randomUUID } from "node:crypto";
+import OpenAI from "openai";
+import { Worker } from "bullmq";
+import { getConfig } from "./config.js";
+import { createDatabase } from "./database.js";
+import { writeAuditEvent } from "./audit.js";
+import { createReplyDraft } from "./agent.js";
+import { logger } from "./logger.js";
+import { inboundEmailSchema } from "./inbound-email.js";
+import { createQueueConnection, inboundQueueName } from "./queue.js";
+
+const config = getConfig();
+const database = createDatabase(config);
+const redis = createQueueConnection(config);
+if (!config.OPENAI_API_KEY) {
+  throw new Error("OPENAI_API_KEY must be configured before starting the reply-drafting worker");
+}
+const openai = new OpenAI({ apiKey: config.OPENAI_API_KEY });
+
+const worker = new Worker(
+  inboundQueueName,
+  async (job) => {
+    const email = inboundEmailSchema.parse(job.data);
+    const receivedAt = email.receivedAt ?? new Date().toISOString();
+
+    const inserted = await database.pool.query<{
+      id: string;
+    }>(
+      `INSERT INTO inbound_emails
+         (provider_message_id, sender_email, recipient_email, subject, body_text, received_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (provider_message_id) DO NOTHING
+       RETURNING id`,
+      [email.id, email.from, email.to, email.subject, email.text, receivedAt],
+    );
+    let inboundId = inserted.rows[0]?.id;
+    if (!inboundId) {
+      const existing = await database.pool.query<{ id: string }>(
+        `SELECT id FROM inbound_emails WHERE provider_message_id = $1`,
+        [email.id],
+      );
+      inboundId = existing.rows[0]?.id;
+      if (!inboundId) throw new Error("Inbound email was neither inserted nor found");
+      const existingDraft = await database.pool.query<{ id: string }>(
+        `SELECT id FROM email_reply_drafts WHERE inbound_email_id = $1`,
+        [inboundId],
+      );
+      if (existingDraft.rowCount) {
+        const draftId = existingDraft.rows[0]?.id;
+        if (draftId) {
+          await writeAuditEvent(database.pool, {
+            eventType: "reply.draft_created",
+            entityType: "email_reply_draft",
+            entityId: draftId,
+            metadata: { status: "pending_review" },
+          });
+        }
+        logger.info({ jobId: job.id }, "Inbound email already has a reply draft");
+        return;
+      }
+    }
+    await writeAuditEvent(database.pool, {
+      eventType: "email.received",
+      entityType: "inbound_email",
+      entityId: inboundId,
+      metadata: { source: "signed_webhook" },
+    });
+
+    try {
+      const businessContext = await database.getBusinessContext();
+      const bodyText = await createReplyDraft({
+        client: openai,
+        model: config.OPENAI_MODEL,
+        email,
+        businessContext,
+      });
+      const draftId = randomUUID();
+      const draft = await database.pool.query<{ id: string }>(
+        `INSERT INTO email_reply_drafts
+           (id, inbound_email_id, recipient_email, subject, body_text)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (inbound_email_id) DO NOTHING
+         RETURNING id`,
+        [draftId, inboundId, email.from, `Re: ${email.subject}`.slice(0, 500), bodyText],
+      );
+      if (draft.rows[0]) {
+        await writeAuditEvent(database.pool, {
+          eventType: "reply.draft_created",
+          entityType: "email_reply_draft",
+          entityId: draftId,
+          metadata: { status: "pending_review" },
+        });
+        logger.info({ inboundId, draftId }, "Reply draft created for human review");
+      }
+    } catch (error) {
+      await writeAuditEvent(database.pool, {
+        eventType: "reply.draft_failed",
+        entityType: "inbound_email_attempt",
+        entityId: `${inboundId}:${job.attemptsMade + 1}`,
+        metadata: { inboundEmailId: inboundId, attempt: job.attemptsMade + 1 },
+      });
+      throw error;
+    }
+  },
+  {
+    connection: redis,
+    concurrency: 3,
+    limiter: { max: 30, duration: 60_000 },
+  },
+);
+
+worker.on("completed", (job) => {
+  logger.info({ jobId: job.id }, "Inbound message processing completed");
+});
+worker.on("failed", (job, error) => {
+  logger.error({ jobId: job?.id, err: error }, "Inbound message processing failed");
+});
+
+logger.info({ concurrency: 3 }, "Inbound email worker started");
+
+const shutdown = async (signal: string) => {
+  logger.info({ signal }, "Shutting down worker");
+  await Promise.all([worker.close(), redis.quit(), database.close()]);
+  process.exit(0);
+};
+
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
