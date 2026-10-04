@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Presidential Xoticz
 
 Presidential Xoticz is a responsive brand and services website for a Sacramento-based custom apparel and printing business. It introduces the brand, describes its services, answers common ordering questions, and lets visitors send a custom-order request with a design file.
@@ -399,3 +400,7 @@ Backend commands (run from `backend/`): `npm.cmd ci`, `npm.cmd run build`, `npm.
 | `backend/` | Separately deployed inbound-email API, queue worker, migration, and local PostgreSQL/Redis setup. |
 | `Brandy Glass.png` | Brand emblem shown in the home page hero. |
 | `New York Skyline.png` | Image asset included in the project; it is not currently referenced by the app source. |
+=======
+# presidentialPX
+web-site full stack.
+>>>>>>> 29228473e99fc3926a6049c15aeffb5c1581de47
