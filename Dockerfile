@@ -12,4 +12,5 @@ RUN npm run build:web
 FROM nginx:alpine
 COPY --from=build /app/dist/ /usr/share/nginx/html/
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+ENV PORT=8080
 EXPOSE 8080
