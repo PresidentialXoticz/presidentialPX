@@ -7,7 +7,7 @@ import multer from "multer";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { writeAuditEvent } from "./audit.js";
-import { getConfig } from "./config.js";
+import { assertApiSecrets, getConfig } from "./config.js";
 import { createDatabase } from "./database.js";
 import { logger } from "./logger.js";
 import { createMailer } from "./mailer.js";
@@ -24,6 +24,7 @@ import { createSquarePaymentLink, parseSquarePaymentEvent, verifySquareWebhookSi
 import { orderInquirySchema, validateDesignUpload } from "./order-inquiry.js";
 
 const config = getConfig();
+assertApiSecrets(config);
 const database = createDatabase(config);
 const redis = createQueueConnection(config);
 const queue = createInboundQueue(redis);

@@ -13,7 +13,7 @@ const configSchema = z.object({
   DATABASE_URL: z.string().min(1),
   BUSINESS_CONTEXT_DATABASE_URL: z.string().optional().default(""),
   REDIS_URL: z.string().min(1),
-  INBOUND_WEBHOOK_SECRET: z.string().min(32),
+  INBOUND_WEBHOOK_SECRET: z.string().optional().default(""),
   MAILGUN_WEBHOOK_SIGNING_KEY: z.string().optional().default(""),
   POSTMARK_WEBHOOK_USER: z.string().optional().default(""),
   POSTMARK_WEBHOOK_PASSWORD: z.string().optional().default(""),
@@ -27,7 +27,7 @@ const configSchema = z.object({
   SQUARE_WEBHOOK_SIGNATURE_KEY: z.string().optional().default(""),
   SQUARE_WEBHOOK_NOTIFICATION_URL: z.string().url().optional().default(""),
   SQUARE_CHECKOUT_REDIRECT_URL: z.string().url().optional().default(""),
-  ADMIN_API_TOKEN: z.string().min(32),
+  ADMIN_API_TOKEN: z.string().optional().default(""),
   ANTHROPIC_API_KEY: z.string().optional().default(""),
   ANTHROPIC_MODEL: z.string().min(1).default("claude-haiku-4-5-20251001"),
   SMTP_HOST: z.string().optional().default(""),
@@ -108,6 +108,17 @@ const configSchema = z.object({
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
+
+export const assertApiSecrets = (
+  config: Pick<AppConfig, "INBOUND_WEBHOOK_SECRET" | "ADMIN_API_TOKEN">,
+): void => {
+  if (config.INBOUND_WEBHOOK_SECRET.length < 32) {
+    throw new Error("INBOUND_WEBHOOK_SECRET must contain at least 32 characters before starting the API");
+  }
+  if (config.ADMIN_API_TOKEN.length < 32) {
+    throw new Error("ADMIN_API_TOKEN must contain at least 32 characters before starting the API");
+  }
+};
 
 export const getConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig =>
   configSchema.parse({
