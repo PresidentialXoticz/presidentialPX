@@ -112,5 +112,5 @@ export type AppConfig = z.infer<typeof configSchema>;
 export const getConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig =>
   configSchema.parse({
     ...env,
-    API_PORT: env.API_PORT ?? env.PORT ?? 3001,
+    API_PORT: env.PORT ?? env.API_PORT ?? 3001,
   });

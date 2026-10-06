@@ -9,13 +9,17 @@ const validEnvironment = {
   ADMIN_API_TOKEN: "a".repeat(32),
 };
 
-test("uses Railway PORT when API_PORT is not explicitly configured", () => {
-  assert.equal(getConfig({ ...validEnvironment, PORT: "8080" }).API_PORT, 8080);
-});
-
-test("explicit API_PORT takes precedence over Railway PORT", () => {
+test("uses Railway PORT when both Railway PORT and API_PORT are configured", () => {
   assert.equal(
     getConfig({ ...validEnvironment, API_PORT: "3002", PORT: "8080" }).API_PORT,
-    3002,
+    8080,
   );
+});
+
+test("uses API_PORT when Railway PORT is not configured", () => {
+  assert.equal(getConfig({ ...validEnvironment, API_PORT: "3002" }).API_PORT, 3002);
+});
+
+test("defaults to port 3001 when neither port variable is configured", () => {
+  assert.equal(getConfig(validEnvironment).API_PORT, 3001);
 });

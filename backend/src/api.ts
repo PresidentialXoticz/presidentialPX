@@ -1415,7 +1415,7 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
   response.status(status).json({ error: status === 413 ? "Payload too large" : "Internal server error" });
 });
 
-const server = app.listen(config.API_PORT, () => {
+const server = app.listen(config.API_PORT, "0.0.0.0", () => {
   logger.info({ port: config.API_PORT }, "Webhook API listening");
 });
 
