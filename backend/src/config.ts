@@ -28,8 +28,8 @@ const configSchema = z.object({
   SQUARE_WEBHOOK_NOTIFICATION_URL: z.string().url().optional().default(""),
   SQUARE_CHECKOUT_REDIRECT_URL: z.string().url().optional().default(""),
   ADMIN_API_TOKEN: z.string().min(32),
-  OPENAI_API_KEY: z.string().optional().default(""),
-  OPENAI_MODEL: z.string().min(1).default("gpt-4.1-mini"),
+  ANTHROPIC_API_KEY: z.string().optional().default(""),
+  ANTHROPIC_MODEL: z.string().min(1).default("claude-haiku-4-5-20251001"),
   SMTP_HOST: z.string().optional().default(""),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_SECURE: booleanFromEnv,
@@ -110,4 +110,7 @@ const configSchema = z.object({
 export type AppConfig = z.infer<typeof configSchema>;
 
 export const getConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig =>
-  configSchema.parse(env);
+  configSchema.parse({
+    ...env,
+    API_PORT: env.API_PORT ?? env.PORT ?? 3001,
+  });

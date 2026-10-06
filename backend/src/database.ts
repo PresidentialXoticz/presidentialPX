@@ -3,6 +3,17 @@ import type { AppConfig } from "./config.js";
 
 const { Pool } = pg;
 
+export type CustomerInquirySummary = {
+  id: string;
+  receivedAt: string;
+  orderType: string;
+  garment: string;
+  quantity: number;
+  color: string;
+  sizeDetails: string;
+  rushOrder: boolean;
+};
+
 export const createDatabase = (config: AppConfig) => {
   const pool = new Pool({
     connectionString: config.DATABASE_URL,
@@ -32,6 +43,35 @@ export const createDatabase = (config: AppConfig) => {
          LIMIT 20`,
       );
       return result.rows.map(({ label, content }) => `${label}: ${content}`);
+    },
+    async getCustomerInquiriesByEmail(email: string): Promise<CustomerInquirySummary[]> {
+      const result = await pool.query<{
+        id: string;
+        received_at: Date;
+        order_type: string;
+        garment: string;
+        quantity: number;
+        color: string;
+        size_details: string;
+        rush_order: boolean;
+      }>(
+        `SELECT id, received_at, order_type, garment, quantity, color, size_details, rush_order
+         FROM order_inquiries
+         WHERE lower(customer_email) = lower($1)
+         ORDER BY received_at DESC
+         LIMIT 5`,
+        [email],
+      );
+      return result.rows.map((row) => ({
+        id: row.id,
+        receivedAt: row.received_at.toISOString(),
+        orderType: row.order_type,
+        garment: row.garment,
+        quantity: row.quantity,
+        color: row.color,
+        sizeDetails: row.size_details,
+        rushOrder: row.rush_order,
+      }));
     },
     async close(): Promise<void> {
       await Promise.all([

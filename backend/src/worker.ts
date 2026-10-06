@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import { Worker } from "bullmq";
 import { getConfig } from "./config.js";
 import { createDatabase } from "./database.js";
@@ -12,10 +12,10 @@ import { createQueueConnection, inboundQueueName } from "./queue.js";
 const config = getConfig();
 const database = createDatabase(config);
 const redis = createQueueConnection(config);
-if (!config.OPENAI_API_KEY) {
-  throw new Error("OPENAI_API_KEY must be configured before starting the reply-drafting worker");
+if (!config.ANTHROPIC_API_KEY) {
+  throw new Error("ANTHROPIC_API_KEY must be configured before starting the reply-drafting worker");
 }
-const openai = new OpenAI({ apiKey: config.OPENAI_API_KEY });
+const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
 
 const worker = new Worker(
   inboundQueueName,
@@ -67,12 +67,13 @@ const worker = new Worker(
     });
 
     try {
-      const businessContext = await database.getBusinessContext();
       const bodyText = await createReplyDraft({
-        client: openai,
-        model: config.OPENAI_MODEL,
+        client: anthropic,
+        model: config.ANTHROPIC_MODEL,
         email,
-        businessContext,
+        getBusinessContext: () => database.getBusinessContext(),
+        lookupCustomerInquiries: (senderEmail) =>
+          database.getCustomerInquiriesByEmail(senderEmail),
       });
       const draftId = randomUUID();
       const draft = await database.pool.query<{ id: string }>(
