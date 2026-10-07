@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertApiSecrets, getConfig } from "./config.js";
+import { assertApiSecrets, getConfig, isMicrosoft365Configured } from "./config.js";
 
 const validEnvironment = {
   DATABASE_URL: "postgres://localhost/test",
@@ -49,4 +49,23 @@ test("requires sufficiently long API-only secrets before the API starts", () => 
     INBOUND_WEBHOOK_SECRET: "i".repeat(32),
     ADMIN_API_TOKEN: "a".repeat(32),
   }));
+});
+
+test("enables Microsoft 365 polling only when the full mailbox configuration is present", () => {
+  const base = getConfig(validEnvironment);
+  assert.equal(isMicrosoft365Configured(base), false);
+  assert.equal(isMicrosoft365Configured({
+    ...base,
+    MS365_TENANT_ID: "tenant-id",
+    MS365_CLIENT_ID: "client-id",
+    MS365_CLIENT_SECRET: "client-secret",
+    MS365_INBOX_ADDRESS: "orders@example.com",
+  }), true);
+  assert.throws(
+    () => getConfig({
+      ...validEnvironment,
+      MS365_TENANT_ID: "tenant-id",
+    }),
+    /must be configured together/,
+  );
 });

@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { Worker } from "bullmq";
-import { getConfig } from "./config.js";
+import { getConfig, isMicrosoft365Configured } from "./config.js";
 import { createDatabase } from "./database.js";
 import { writeAuditEvent } from "./audit.js";
 import { createReplyDraft } from "./agent.js";
 import { logger } from "./logger.js";
 import { inboundEmailSchema } from "./inbound-email.js";
-import { createQueueConnection, inboundQueueName } from "./queue.js";
+import { createInboundQueue, createQueueConnection, inboundQueueName } from "./queue.js";
+import { startMicrosoft365InboxPolling } from "./microsoft-graph.js";
 
 const config = getConfig();
 const database = createDatabase(config);
@@ -16,6 +17,7 @@ if (!config.ANTHROPIC_API_KEY) {
   throw new Error("ANTHROPIC_API_KEY must be configured before starting the reply-drafting worker");
 }
 const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
+const inboundQueue = createInboundQueue(redis);
 
 const worker = new Worker(
   inboundQueueName,
@@ -119,9 +121,21 @@ worker.on("failed", (job, error) => {
 
 logger.info({ concurrency: 3 }, "Inbound email worker started");
 
+const stopMicrosoft365Polling = isMicrosoft365Configured(config)
+  ? startMicrosoft365InboxPolling({
+      config,
+      pool: database.pool,
+      queue: inboundQueue,
+    })
+  : () => {};
+if (!isMicrosoft365Configured(config)) {
+  logger.info("Microsoft 365 inbox polling is not configured");
+}
+
 const shutdown = async (signal: string) => {
   logger.info({ signal }, "Shutting down worker");
-  await Promise.all([worker.close(), redis.quit(), database.close()]);
+  stopMicrosoft365Polling();
+  await Promise.all([worker.close(), inboundQueue.close(), redis.quit(), database.close()]);
   process.exit(0);
 };
 

@@ -59,7 +59,8 @@ The export is written to `dist/`. This command builds the site but does not publ
 
 ### Deploy the website
 
-Deploy the contents of `dist/` to a static web host such as Vercel, Netlify, or Cloudflare Pages. Configure the host with:
+Deploy the contents of `dist/`
+ to a static web host such as Vercel, Netlify, or Cloudflare Pages. Configure the host with:
 
 - **Project/root directory:** the folder containing this `package.json`.
 - **Build command:** `npm run build:web` (use `npm.cmd run build:web` in PowerShell).
@@ -136,7 +137,7 @@ The `backend/` folder is a separately deployed Node.js/TypeScript service for th
 Inbound email provider
   -> provider-specific auth/signature + payload adapter
   -> Redis/BullMQ queue
-  -> worker -> PostgreSQL + OpenAI reply draft
+  -> worker -> PostgreSQL + Claude reply draft
   -> human review -> authenticated, explicit SMTP send
   -> PostgreSQL audit log
 ```
@@ -169,7 +170,7 @@ docker compose up -d postgres redis
 docker compose ps
 ```
 
-If PowerShell says `.env` already exists, do not overwrite it; edit the existing file. Edit `backend/.env`: set independent random values for `INBOUND_WEBHOOK_SECRET` and `ADMIN_API_TOKEN`, add your OpenAI API key if you are running the email worker, and configure `API_CORS_ALLOWED_ORIGINS` plus private S3-compatible storage as described below. Generate a value with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` and run it separately for each secret. Keep quotes off the values, do not share the secrets, and never commit `.env` or use the example database password in production.
+If PowerShell says `.env` already exists, do not overwrite it; edit the existing file. Edit `backend/.env`: set independent random values for `INBOUND_WEBHOOK_SECRET` and `ADMIN_API_TOKEN`, add your Anthropic API key if you are running the email worker, and configure `API_CORS_ALLOWED_ORIGINS` plus private S3-compatible storage as described below. Generate a value with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` and run it separately for each secret. Keep quotes off the values, do not share the secrets, and never commit `.env` or use the example database password in production.
 
 #### Configure private design-file storage
 
@@ -260,7 +261,13 @@ Do not set multiple provider credentials unless you intend to operate multiple i
 
 ### Backend configuration and API
 
-See `backend/.env.example` for all settings. `OPENAI_API_KEY` is required for reply drafts. `EMAIL_SENDING_ENABLED` defaults to `false`; SMTP settings are required before setting it to `true`. Do not put any backend credentials in `EXPO_PUBLIC_` variables or the frontend hosting configuration.
+See `backend/.env.example` for all settings. `ANTHROPIC_API_KEY` is required for Claude reply drafts. Create your own API key in the [Anthropic Console](https://console.anthropic.com/settings/keys) and ensure API billing is set up. The default model is Claude Haiku 4.5 (`claude-haiku-4-5-20251001`); choose a model available to your Anthropic account before changing `ANTHROPIC_MODEL`. From PowerShell in `backend/`, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\set-anthropic-key.ps1
+```
+
+The script prompts without echoing the key and writes it to the existing `backend/.env` without displaying it. It does not create or reveal an API key. Restart the worker after saving; from `backend/`, run `npm.cmd run dev:worker`. Incoming mail is sent to Anthropic to draft a reply; review Anthropic's API data-handling terms and disclose this processing in your business privacy policy before routing customer email. The agent only drafts replies: it does not send email automatically. `EMAIL_SENDING_ENABLED` defaults to `false`; SMTP settings are required before setting it to `true`. Do not put any backend credentials in `EXPO_PUBLIC_` variables or the frontend hosting configuration. Never commit `.env` or paste API keys into chat.
 
 ### Square quote payments (owner approval first)
 
@@ -362,7 +369,7 @@ The provider adapters limit raw requests to 256 KB and normalized message text t
 - `GET /admin/replies/pending` — list pending drafts. Requires `Authorization: Bearer <ADMIN_API_TOKEN>`.
 - `POST /admin/replies/:id/send` — explicitly approve and send a human-reviewed draft. Requires the same bearer token, enabled SMTP, and JSON `{ "subject": "...", "bodyText": "..." }`. This sends real email; protect the token and endpoint.
 
-Set `BUSINESS_CONTEXT_DATABASE_URL` to a separate PostgreSQL account that has `SELECT` access only to the `business_context` table. For example, create a dedicated role and grant it `CONNECT` on the application database, `USAGE` on schema `public`, and `SELECT` on `public.business_context`; do not reuse the worker's write-capable `DATABASE_URL`. If this read-only URL is unset, the agent receives no business facts. Keep customer and order data out of the context table; only add reviewed, non-sensitive business facts. The agent sends the inbound sender, subject, and message text to OpenAI to prepare a draft; review OpenAI's data processing terms and disclose this processing in your business privacy policy before routing real customer messages. Run the API and worker as separate long-lived services from the same production image (`node dist/src/api.js` and `node dist/src/worker.js`). The included Dockerfile builds that image; deploy PostgreSQL and Redis as persistent, backed-up services.
+Set `BUSINESS_CONTEXT_DATABASE_URL` to a separate PostgreSQL account that has `SELECT` access only to the `business_context` table. For example, create a dedicated role and grant it `CONNECT` on the application database, `USAGE` on schema `public`, and `SELECT` on `public.business_context`; do not reuse the worker's write-capable `DATABASE_URL`. If this read-only URL is unset, the agent receives no business facts. Keep customer and order data out of the context table; only add reviewed, non-sensitive business facts. The agent sends inbound sender, subject, and message text to Anthropic Claude to prepare drafts; review Anthropic's API data-handling terms and disclose this processing in your business privacy policy before routing real customer messages. Run the API and worker as separate long-lived services from the same production image (`node dist/src/api.js` and `node dist/src/worker.js`). The included Dockerfile builds that image; deploy PostgreSQL and Redis as persistent, backed-up services.
 
 In production, use TLS for public API traffic (normally terminated at a trusted reverse proxy), PostgreSQL, Redis, and SMTP; configure `DATABASE_URL` and `REDIS_URL` for the secured managed services. The included per-instance rate limiter is only a basic safeguard; use shared rate limiting at the gateway for multiple API instances. Restrict the admin API using a VPN or identity-aware proxy and rotate credentials. Keep the manual queue/database retention and backup/deletion policies consistent with the business privacy notice. A `send_uncertain` draft means the SMTP result could not be confirmed—check the mail provider before taking any action, to avoid a duplicate reply.
 

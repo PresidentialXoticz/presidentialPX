@@ -19,6 +19,10 @@ const configSchema = z.object({
   POSTMARK_WEBHOOK_PASSWORD: z.string().optional().default(""),
   SENDGRID_WEBHOOK_USER: z.string().optional().default(""),
   SENDGRID_WEBHOOK_PASSWORD: z.string().optional().default(""),
+  MS365_TENANT_ID: z.string().optional().default(""),
+  MS365_CLIENT_ID: z.string().optional().default(""),
+  MS365_CLIENT_SECRET: z.string().optional().default(""),
+  MS365_INBOX_ADDRESS: z.string().email().optional().default(""),
   SQUARE_ENVIRONMENT: z.enum(["sandbox", "production"]).default("sandbox"),
   SQUARE_ACCESS_TOKEN: z.string().optional().default(""),
   SQUARE_LOCATION_ID: z.string().optional().default(""),
@@ -44,6 +48,19 @@ const configSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional().default(""),
   S3_FORCE_PATH_STYLE: booleanFromEnv,
 }).superRefine((config, context) => {
+  const microsoft365Settings = [
+    config.MS365_TENANT_ID,
+    config.MS365_CLIENT_ID,
+    config.MS365_CLIENT_SECRET,
+    config.MS365_INBOX_ADDRESS,
+  ];
+  if (microsoft365Settings.some(Boolean) && microsoft365Settings.some((value) => !value)) {
+    context.addIssue({
+      code: "custom",
+      message: "MS365_TENANT_ID, MS365_CLIENT_ID, MS365_CLIENT_SECRET, and MS365_INBOX_ADDRESS must be configured together",
+      path: ["MS365_TENANT_ID"],
+    });
+  }
   if (
     config.EMAIL_SENDING_ENABLED &&
     (!config.SMTP_HOST || !config.SMTP_USER || !config.SMTP_PASSWORD || !config.MAIL_FROM)
@@ -108,6 +125,15 @@ const configSchema = z.object({
 });
 
 export type AppConfig = z.infer<typeof configSchema>;
+
+export const isMicrosoft365Configured = (
+  config: Pick<AppConfig, "MS365_TENANT_ID" | "MS365_CLIENT_ID" | "MS365_CLIENT_SECRET" | "MS365_INBOX_ADDRESS">,
+): boolean => Boolean(
+  config.MS365_TENANT_ID &&
+  config.MS365_CLIENT_ID &&
+  config.MS365_CLIENT_SECRET &&
+  config.MS365_INBOX_ADDRESS,
+);
 
 export const assertApiSecrets = (
   config: Pick<AppConfig, "INBOUND_WEBHOOK_SECRET" | "ADMIN_API_TOKEN">,
