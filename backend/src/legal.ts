@@ -31,7 +31,23 @@ const privacy = page(
 <p>Presidential Xoticz, LLC, Sacramento, California - presidentialxoticz@gmail.com</p>`,
 );
 
+const terms = page(
+  "Terms of Service",
+  `<h1>Terms of Service</h1>
+<p>Last updated: October 2026</p>
+<p>"Presidential Xoticz Mail" is an internal email tool operated by Presidential Xoticz, LLC, Sacramento, California. It is used only to send order-inquiry notifications and replies from the business mailbox presidentialxoticz@gmail.com.</p>
+<h2>Use of the service</h2>
+<p>The tool is not offered to the general public and is provided as-is, without warranties. We may change or stop it at any time.</p>
+<h2>Customer information</h2>
+<p>Information you submit through our website is handled as described in our <a href="/privacy">Privacy Policy</a>.</p>
+<h2>Contact</h2>
+<p>presidentialxoticz@gmail.com</p>`,
+);
+
 export const registerLegalPages = (app: Express) => {
+  app.get("/terms", (_request, response) => {
+    response.type("html").send(terms);
+  });
   app.get("/", (_request, response) => {
     response.type("html").send(home);
   });
