@@ -9,6 +9,7 @@ import { z } from "zod";
 import { writeAuditEvent } from "./audit.js";
 import { assertApiSecrets, getConfig } from "./config.js";
 import { createDatabase } from "./database.js";
+import { registerLegalPages } from "./legal.js";
 import { logger } from "./logger.js";
 import { createMailer } from "./mailer.js";
 import { createInboundQueue, createQueueConnection } from "./queue.js";
@@ -220,6 +221,8 @@ const createQuotePaymentRequest = async ({
   }
 };
 
+registerLegalPages(app);
+
 app.get("/healthz", (_request, response) => {
   response.status(200).json({ status: "ok" });
 });
@@ -358,6 +361,32 @@ app.post(
       await client.query("COMMIT");
       transactionOpen = false;
       response.status(201).json({ id: inquiryId, status: "received" });
+      if (mailer.ownerAlertsEnabled) {
+        const { name, email, phone, orderType, garment, quantity, color, size, notes, rush } = fields.data;
+        void mailer.sendOwnerAlert({
+          subject: `New order inquiry${rush === "true" ? " (RUSH)" : ""}: ${name} - ${orderType}`,
+          text: [
+            "A new order inquiry was received.",
+            "",
+            `Name: ${name}`,
+            `Email: ${email}`,
+            `Phone: ${phone || "-"}`,
+            `Order type: ${orderType}`,
+            `Garment: ${garment || "-"}`,
+            `Quantity: ${quantity}`,
+            `Color: ${color || "-"}`,
+            `Size details: ${size || "-"}`,
+            `Rush: ${rush === "true" ? "Yes" : "No"}`,
+            `Notes: ${notes || "-"}`,
+            `Design file: ${validatedFile.safeFileName} (${file.size} bytes)`,
+            "",
+            `Inquiry ID: ${inquiryId}`,
+            "View it in the admin API: GET /admin/order-inquiries",
+          ].join("\n"),
+        }).catch((alertError: unknown) => {
+          logger.error({ err: alertError, inquiryId }, "Could not send owner order alert");
+        });
+      }
     } catch (error) {
       if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
       if (commitAttempted) {
