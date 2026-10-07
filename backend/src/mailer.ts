@@ -1,12 +1,23 @@
 import nodemailer from "nodemailer";
 import type { AppConfig } from "./config.js";
+import { createGmailSender } from "./gmail.js";
 
 export const createMailer = (config: AppConfig) => {
-  const enabled =
-    config.EMAIL_SENDING_ENABLED &&
-    Boolean(config.SMTP_HOST && config.SMTP_USER && config.SMTP_PASSWORD && config.MAIL_FROM);
+  const gmailConfigured = Boolean(
+    config.GMAIL_CLIENT_ID && config.GMAIL_CLIENT_SECRET && config.GMAIL_REFRESH_TOKEN,
+  );
+  const smtpConfigured = Boolean(config.SMTP_HOST && config.SMTP_USER && config.SMTP_PASSWORD);
+  const enabled = config.EMAIL_SENDING_ENABLED && Boolean(config.MAIL_FROM) && (gmailConfigured || smtpConfigured);
 
-  const transport = enabled
+  const gmail = enabled && gmailConfigured
+    ? createGmailSender({
+        clientId: config.GMAIL_CLIENT_ID,
+        clientSecret: config.GMAIL_CLIENT_SECRET,
+        refreshToken: config.GMAIL_REFRESH_TOKEN,
+      })
+    : null;
+
+  const transport = enabled && !gmailConfigured
     ? nodemailer.createTransport({
         host: config.SMTP_HOST,
         port: config.SMTP_PORT,
@@ -15,9 +26,17 @@ export const createMailer = (config: AppConfig) => {
       })
     : null;
 
+  const deliver = async (message: { to: string; subject: string; text: string }): Promise<string> => {
+    const full = { from: config.MAIL_FROM, ...message };
+    if (gmail) return gmail.send(full);
+    if (!transport) throw new Error("Email sending is not enabled or configured");
+    const result = await transport.sendMail(full);
+    return result.messageId;
+  };
+
   return {
     get enabled(): boolean {
-      return transport !== null;
+      return enabled;
     },
     async sendReply({
       to,
@@ -28,14 +47,18 @@ export const createMailer = (config: AppConfig) => {
       subject: string;
       text: string;
     }): Promise<string> {
-      if (!transport) throw new Error("SMTP sending is not enabled or configured");
-      const result = await transport.sendMail({
-        from: config.MAIL_FROM,
-        to,
-        subject,
+      return deliver({ to, subject, text });
+    },
+    get ownerAlertsEnabled(): boolean {
+      return enabled && Boolean(config.OWNER_ALERT_EMAIL);
+    },
+    async sendOwnerAlert({ subject, text }: { subject: string; text: string }): Promise<void> {
+      if (!enabled || !config.OWNER_ALERT_EMAIL) return;
+      await deliver({
+        to: config.OWNER_ALERT_EMAIL,
+        subject: subject.replace(/[\r\n]+/g, " ").slice(0, 200),
         text,
       });
-      return result.messageId;
     },
     async close(): Promise<void> {
       transport?.close();

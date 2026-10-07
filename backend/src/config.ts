@@ -39,8 +39,12 @@ const configSchema = z.object({
   SMTP_SECURE: booleanFromEnv,
   SMTP_USER: z.string().optional().default(""),
   SMTP_PASSWORD: z.string().optional().default(""),
+  GMAIL_CLIENT_ID: z.string().optional().default(""),
+  GMAIL_CLIENT_SECRET: z.string().optional().default(""),
+  GMAIL_REFRESH_TOKEN: z.string().optional().default(""),
   MAIL_FROM: z.string().optional().default(""),
   EMAIL_SENDING_ENABLED: booleanFromEnv,
+  OWNER_ALERT_EMAIL: z.union([z.literal(""), z.string().trim().email()]).optional().default(""),
   S3_BUCKET: z.string().optional().default(""),
   S3_REGION: z.string().optional().default(""),
   S3_ENDPOINT: z.string().optional().default(""),
@@ -61,13 +65,23 @@ const configSchema = z.object({
       path: ["MS365_TENANT_ID"],
     });
   }
+  const gmailSettings = [config.GMAIL_CLIENT_ID, config.GMAIL_CLIENT_SECRET, config.GMAIL_REFRESH_TOKEN];
+  if (gmailSettings.some(Boolean) && gmailSettings.some((value) => !value)) {
+    context.addIssue({
+      code: "custom",
+      message: "GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and GMAIL_REFRESH_TOKEN must be configured together",
+      path: ["GMAIL_CLIENT_ID"],
+    });
+  }
+  const gmailConfigured = gmailSettings.every(Boolean);
   if (
     config.EMAIL_SENDING_ENABLED &&
-    (!config.SMTP_HOST || !config.SMTP_USER || !config.SMTP_PASSWORD || !config.MAIL_FROM)
+    (!config.MAIL_FROM ||
+      (!gmailConfigured && (!config.SMTP_HOST || !config.SMTP_USER || !config.SMTP_PASSWORD)))
   ) {
     context.addIssue({
       code: "custom",
-      message: "SMTP_HOST, SMTP_USER, SMTP_PASSWORD, and MAIL_FROM are required when email sending is enabled",
+      message: "MAIL_FROM and either the GMAIL_* settings or SMTP_HOST, SMTP_USER, and SMTP_PASSWORD are required when email sending is enabled",
       path: ["EMAIL_SENDING_ENABLED"],
     });
   }
