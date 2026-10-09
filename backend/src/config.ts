@@ -42,6 +42,8 @@ const configSchema = z.object({
   GMAIL_CLIENT_ID: z.string().optional().default(""),
   GMAIL_CLIENT_SECRET: z.string().optional().default(""),
   GMAIL_REFRESH_TOKEN: z.string().optional().default(""),
+  GMAIL_INBOX_REFRESH_TOKEN: z.string().optional().default(""),
+  GMAIL_INBOX_ADDRESS: z.string().email().optional().default(""),
   MAIL_FROM: z.string().optional().default(""),
   EMAIL_SENDING_ENABLED: booleanFromEnv,
   OWNER_ALERT_EMAIL: z.union([z.literal(""), z.string().trim().email()]).optional().default(""),
@@ -66,11 +68,27 @@ const configSchema = z.object({
     });
   }
   const gmailSettings = [config.GMAIL_CLIENT_ID, config.GMAIL_CLIENT_SECRET, config.GMAIL_REFRESH_TOKEN];
-  if (gmailSettings.some(Boolean) && gmailSettings.some((value) => !value)) {
+  if (config.GMAIL_REFRESH_TOKEN && gmailSettings.some((value) => !value)) {
     context.addIssue({
       code: "custom",
       message: "GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and GMAIL_REFRESH_TOKEN must be configured together",
       path: ["GMAIL_CLIENT_ID"],
+    });
+  }
+  const gmailInboxSettings = [
+    config.GMAIL_CLIENT_ID,
+    config.GMAIL_CLIENT_SECRET,
+    config.GMAIL_INBOX_REFRESH_TOKEN,
+    config.GMAIL_INBOX_ADDRESS,
+  ];
+  if (
+    (config.GMAIL_INBOX_REFRESH_TOKEN || config.GMAIL_INBOX_ADDRESS) &&
+    gmailInboxSettings.some((value) => !value)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_INBOX_REFRESH_TOKEN, and GMAIL_INBOX_ADDRESS must be configured together for Gmail inbox polling",
+      path: ["GMAIL_INBOX_REFRESH_TOKEN"],
     });
   }
   const gmailConfigured = gmailSettings.every(Boolean);
@@ -147,6 +165,15 @@ export const isMicrosoft365Configured = (
   config.MS365_CLIENT_ID &&
   config.MS365_CLIENT_SECRET &&
   config.MS365_INBOX_ADDRESS,
+);
+
+export const isGmailInboxConfigured = (
+  config: Pick<AppConfig, "GMAIL_CLIENT_ID" | "GMAIL_CLIENT_SECRET" | "GMAIL_INBOX_REFRESH_TOKEN" | "GMAIL_INBOX_ADDRESS">,
+): boolean => Boolean(
+  config.GMAIL_CLIENT_ID &&
+  config.GMAIL_CLIENT_SECRET &&
+  config.GMAIL_INBOX_REFRESH_TOKEN &&
+  config.GMAIL_INBOX_ADDRESS,
 );
 
 export const assertApiSecrets = (

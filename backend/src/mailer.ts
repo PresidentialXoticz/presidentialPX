@@ -52,10 +52,14 @@ export const createMailer = (config: AppConfig) => {
     get ownerAlertsEnabled(): boolean {
       return enabled && Boolean(config.OWNER_ALERT_EMAIL);
     },
-    async sendOwnerAlert({ subject, text }: { subject: string; text: string }): Promise<void> {
-      if (!enabled || !config.OWNER_ALERT_EMAIL) return;
+    get ownerAlertEmail(): string | null {
+      return enabled && config.OWNER_ALERT_EMAIL ? config.OWNER_ALERT_EMAIL : null;
+    },
+    async sendOwnerAlert({ to, subject, text }: { to?: string; subject: string; text: string }): Promise<void> {
+      const recipient = to ?? config.OWNER_ALERT_EMAIL;
+      if (!enabled || !recipient) throw new Error("Owner email alerts are not enabled or configured");
       await deliver({
-        to: config.OWNER_ALERT_EMAIL,
+        to: recipient,
         subject: subject.replace(/[\r\n]+/g, " ").slice(0, 200),
         text,
       });

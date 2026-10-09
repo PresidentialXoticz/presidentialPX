@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertApiSecrets, getConfig, isMicrosoft365Configured } from "./config.js";
+import { assertApiSecrets, getConfig, isGmailInboxConfigured, isMicrosoft365Configured } from "./config.js";
 
 const validEnvironment = {
   DATABASE_URL: "postgres://localhost/test",
@@ -67,5 +67,25 @@ test("enables Microsoft 365 polling only when the full mailbox configuration is 
       MS365_TENANT_ID: "tenant-id",
     }),
     /must be configured together/,
+  );
+});
+
+test("enables Gmail inbox polling only with mailbox and read-only token settings", () => {
+  const base = getConfig(validEnvironment);
+  assert.equal(isGmailInboxConfigured(base), false);
+  const configured = {
+    ...base,
+    GMAIL_CLIENT_ID: "client-id",
+    GMAIL_CLIENT_SECRET: "client-secret",
+    GMAIL_INBOX_REFRESH_TOKEN: "read-only-refresh-token",
+    GMAIL_INBOX_ADDRESS: "orders@example.com",
+  };
+  assert.equal(isGmailInboxConfigured(configured), true);
+  assert.throws(
+    () => getConfig({
+      ...validEnvironment,
+      GMAIL_INBOX_ADDRESS: "orders@example.com",
+    }),
+    /must be configured together for Gmail inbox polling/,
   );
 });
