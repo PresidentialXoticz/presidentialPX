@@ -419,7 +419,7 @@ const styles = StyleSheet.create({
   proofGrid: { flexDirection: "row", gap: 20 },
   proofGridCompact: { flexDirection: "column" },
   proofCard: { backgroundColor: "#f6f3ec", borderRadius: 8, flex: 1, padding: 26 },
-  proofCardCompact: { flex: 0, padding: 22 },
+  proofCardCompact: { flex: 0, flexBasis: "auto", flexShrink: 0, padding: 22 },
   proofStat: { color: "#6e1e2b", fontFamily: "Georgia", fontSize: 29, fontWeight: "700" },
   proofLabel: { color: "#1f2023", fontSize: 15, fontWeight: "600", marginTop: 12 },
   proofDetail: { color: "#5a5853", fontSize: 13, lineHeight: 21, marginTop: 8 },
