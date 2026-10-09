@@ -2,6 +2,12 @@ import nodemailer from "nodemailer";
 import type { AppConfig } from "./config.js";
 import { createGmailSender } from "./gmail.js";
 
+export type EmailAttachment = {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+};
+
 export const createMailer = (config: AppConfig) => {
   const gmailConfigured = Boolean(
     config.GMAIL_CLIENT_ID && config.GMAIL_CLIENT_SECRET && config.GMAIL_REFRESH_TOKEN,
@@ -26,7 +32,12 @@ export const createMailer = (config: AppConfig) => {
       })
     : null;
 
-  const deliver = async (message: { to: string; subject: string; text: string }): Promise<string> => {
+  const deliver = async (message: {
+    to: string;
+    subject: string;
+    text: string;
+    attachments?: EmailAttachment[];
+  }): Promise<string> => {
     const full = { from: config.MAIL_FROM, ...message };
     if (gmail) return gmail.send(full);
     if (!transport) throw new Error("Email sending is not enabled or configured");
@@ -55,13 +66,24 @@ export const createMailer = (config: AppConfig) => {
     get ownerAlertEmail(): string | null {
       return enabled && config.OWNER_ALERT_EMAIL ? config.OWNER_ALERT_EMAIL : null;
     },
-    async sendOwnerAlert({ to, subject, text }: { to?: string; subject: string; text: string }): Promise<void> {
+    async sendOwnerAlert({
+      to,
+      subject,
+      text,
+      attachments,
+    }: {
+      to?: string;
+      subject: string;
+      text: string;
+      attachments?: EmailAttachment[];
+    }): Promise<void> {
       const recipient = to ?? config.OWNER_ALERT_EMAIL;
       if (!enabled || !recipient) throw new Error("Owner email alerts are not enabled or configured");
       await deliver({
         to: recipient,
         subject: subject.replace(/[\r\n]+/g, " ").slice(0, 200),
         text,
+        attachments,
       });
     },
     async close(): Promise<void> {

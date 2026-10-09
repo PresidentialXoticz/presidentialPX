@@ -1,6 +1,12 @@
 import type { Pool } from "pg";
 import { logger } from "./logger.js";
+import type { EmailAttachment } from "./mailer.js";
 import type { Mailer } from "./mailer.js";
+
+type DesignAttachmentLoader = (
+  objectKey: string,
+  fileName: string,
+) => Promise<EmailAttachment>;
 
 type OwnerAlert = {
   id: string;
@@ -10,16 +16,19 @@ type OwnerAlert = {
   subject: string;
   body_text: string;
   attempts: number;
+  design_object_key: string | null;
+  design_file_name: string | null;
 };
 
 export const processOwnerEmailAlerts = async (
   pool: Pool,
   mailer: Mailer,
+  loadDesignAttachment: DesignAttachmentLoader,
   batchSize = 1,
 ): Promise<number> => {
   const claimed = await pool.query<OwnerAlert>(
     `WITH candidates AS (
-       SELECT id
+      SELECT id, inquiry_id
        FROM owner_email_alerts
        WHERE (status = 'pending' AND next_attempt_at <= now())
           OR (status = 'sending' AND locked_until <= now())
@@ -33,21 +42,32 @@ export const processOwnerEmailAlerts = async (
          locked_until = now() + interval '2 minutes',
          updated_at = now()
      FROM candidates
+     LEFT JOIN order_inquiries AS inquiry ON inquiry.id = candidates.inquiry_id
      WHERE alerts.id = candidates.id
      RETURNING alerts.id,
                CASE WHEN alerts.inquiry_id IS NOT NULL THEN 'order_inquiry'
                     ELSE 'inbound_email' END AS entity_type,
                COALESCE(alerts.inquiry_id::text, alerts.inbound_email_id::text) AS entity_id,
-               alerts.recipient_email, alerts.subject, alerts.body_text, alerts.attempts`,
+               alerts.recipient_email, alerts.subject, alerts.body_text, alerts.attempts,
+               inquiry.design_object_key, inquiry.design_file_name`,
     [batchSize],
   );
 
   for (const alert of claimed.rows) {
     try {
+      const attachments = alert.entity_type === "order_inquiry"
+        ? [
+            await loadDesignAttachment(
+              alert.design_object_key ?? "",
+              alert.design_file_name ?? "",
+            ),
+          ]
+        : undefined;
       await mailer.sendOwnerAlert({
         to: alert.recipient_email,
         subject: alert.subject,
         text: alert.body_text,
+        attachments,
       });
       await pool.query(
         `UPDATE owner_email_alerts
@@ -86,10 +106,12 @@ export const processOwnerEmailAlerts = async (
 export const startOwnerEmailAlertPolling = ({
   pool,
   mailer,
+  loadDesignAttachment,
   intervalMs = 5_000,
 }: {
   pool: Pool;
   mailer: Mailer;
+  loadDesignAttachment: DesignAttachmentLoader;
   intervalMs?: number;
 }): (() => Promise<void>) => {
   let active = false;
@@ -99,7 +121,7 @@ export const startOwnerEmailAlertPolling = ({
   const poll = async () => {
     if (active || stopped) return;
     active = true;
-    currentPoll = processOwnerEmailAlerts(pool, mailer)
+    currentPoll = processOwnerEmailAlerts(pool, mailer, loadDesignAttachment)
       .then(() => undefined)
       .catch((error: unknown) => {
         logger.error({ err: error }, "Could not process owner email alert outbox");

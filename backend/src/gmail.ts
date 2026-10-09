@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import type { EmailAttachment } from "./mailer.js";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
@@ -15,6 +16,7 @@ export type GmailMessage = {
   subject: string;
   text: string;
   replyTo?: string;
+  attachments?: EmailAttachment[];
 };
 
 export const createGmailSender = (credentials: GmailCredentials, fetchImpl: typeof fetch = fetch) => {

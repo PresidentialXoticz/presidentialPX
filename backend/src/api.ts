@@ -31,10 +31,6 @@ const database = createDatabase(config);
 const redis = createQueueConnection(config);
 const queue = createInboundQueue(redis);
 const mailer = createMailer(config);
-const stopOwnerEmailAlertPolling = startOwnerEmailAlertPolling({
-  pool: database.pool,
-  mailer,
-});
 const app = express();
 const s3 = new S3Client({
   region: config.S3_REGION || undefined,
@@ -43,6 +39,25 @@ const s3 = new S3Client({
   ...(config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY
     ? { credentials: { accessKeyId: config.S3_ACCESS_KEY_ID, secretAccessKey: config.S3_SECRET_ACCESS_KEY } }
     : {}),
+});
+const stopOwnerEmailAlertPolling = startOwnerEmailAlertPolling({
+  pool: database.pool,
+  mailer,
+  loadDesignAttachment: async (objectKey, fileName) => {
+    if (!objectKey || !fileName) {
+      throw new Error("Order inquiry design attachment metadata is missing");
+    }
+    const object = await s3.send(new GetObjectCommand({
+      Bucket: config.S3_BUCKET,
+      Key: objectKey,
+    }));
+    if (!object.Body) throw new Error("Order inquiry design attachment is unavailable");
+    return {
+      filename: fileName.replace(/[^\w.-]/g, "_"),
+      content: Buffer.from(await object.Body.transformToByteArray()),
+      contentType: "application/octet-stream",
+    };
+  },
 });
 
 app.disable("x-powered-by");
@@ -307,10 +322,10 @@ app.post(
       `Size details: ${size || "-"}`,
       `Rush: ${rush === "true" ? "Yes" : "No"}`,
       `Notes: ${notes || "-"}`,
-      `Design file: ${validatedFile.safeFileName} (${file.size} bytes)`,
+      `Design file attached: ${validatedFile.safeFileName} (${file.size} bytes)`,
       "",
       `Inquiry ID: ${inquiryId}`,
-      "View it in the admin API: GET /admin/order-inquiries",
+      "The design file is attached to this email for review. It also remains available through the protected admin API.",
     ].join("\n");
     try {
       await s3.send(new PutObjectCommand({
