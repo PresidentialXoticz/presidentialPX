@@ -79,6 +79,7 @@ export default function OrderPage({
   const [fileMessage, setFileMessage] = useState("");
   const [submissionMessage, setSubmissionMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [honeypot, setHoneypot] = useState("");
   const configuredBackendUrl = normalizeBackendUrl(backendUrl);
   const isConfigured = Boolean(configuredBackendUrl);
@@ -106,7 +107,7 @@ export default function OrderPage({
       }
       const fileSize = asset.size ?? asset.file?.size;
       if (fileSize === 0 || (fileSize !== undefined && fileSize > maximumFileSize)) {
-        setFileMessage("Design files must be smaller than 10 MB.");
+        setFileMessage("Design files must be 10 MB or smaller.");
         return;
       }
       setDesignFile(asset);
@@ -160,6 +161,7 @@ export default function OrderPage({
     }
 
     setIsSubmitting(true);
+    setUploadProgress(0);
     setSubmissionMessage("");
     const formData = new FormData();
     formData.append("name", name);
@@ -190,25 +192,41 @@ export default function OrderPage({
         } as unknown as Blob);
       }
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 45000);
-      let response: Response;
-      try {
-        response = await fetch(`${configuredBackendUrl}/public/order-inquiries`, {
-          method: "POST",
-          headers: { Accept: "application/json" },
-          body: formData,
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timeout);
-      }
+      const response = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", `${configuredBackendUrl}/public/order-inquiries`);
+        request.timeout = 180_000;
+        request.setRequestHeader("Accept", "application/json");
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            setUploadProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+          }
+        };
+        request.upload.onload = () => setUploadProgress(null);
+        request.onerror = () => reject(new Error("request_failed"));
+        request.onabort = () => reject(new Error("request_aborted"));
+        request.ontimeout = () => reject(new Error("request_timeout"));
+        request.onload = () => {
+          let body: unknown = null;
+          try {
+            body = JSON.parse(request.responseText);
+          } catch {
+            body = null;
+          }
+          resolve({ status: request.status, body });
+        };
+        request.send(formData);
+      });
 
       if (response.status === 429) {
         setSubmissionMessage("Too many requests were sent from this connection. Please wait and try again.");
         return;
       }
-      if (response.status === 400 || response.status === 413 || response.status === 422) {
+      if (response.status === 413) {
+        setSubmissionMessage("The design file is larger than 10 MB. Choose a smaller file and try again.");
+        return;
+      }
+      if (response.status === 400 || response.status === 422) {
         setSubmissionMessage("The request or design file could not be accepted. Check the file type and size, then try again.");
         return;
       }
@@ -216,15 +234,26 @@ export default function OrderPage({
         setSubmissionMessage("Order submissions are temporarily unavailable. Please try again later.");
         return;
       }
-      if (!response.ok) throw new Error("request_failed");
+      if (response.status < 200 || response.status >= 300) throw new Error("request_failed");
+      const result = response.body;
+      if (typeof result !== "object" || result === null) throw new Error("request_not_confirmed");
+      const confirmed = result as { status?: unknown; id?: unknown };
+      if (response.status !== 201 || confirmed.status !== "received" || typeof confirmed.id !== "string") {
+        throw new Error("request_not_confirmed");
+      }
       setFields(emptyFields);
       setDesignFile(null);
       setFileMessage("");
       setSubmissionMessage("Your request has been sent. We typically respond within 1–2 business days.");
-    } catch {
-      setSubmissionMessage("We couldn’t send your request. Please check your connection and try again.");
+    } catch (error) {
+      setSubmissionMessage(
+        error instanceof Error && error.message === "request_timeout"
+          ? "The upload took too long and we couldn’t confirm it. Check your connection, choose a smaller file, and if needed contact us before submitting again."
+          : "We couldn’t send your request. Please check your connection and try again.",
+      );
     } finally {
       setIsSubmitting(false);
+      setUploadProgress(null);
     }
   };
 
@@ -426,7 +455,11 @@ export default function OrderPage({
             style={[styles.submitButton, (!isConfigured || isSubmitting) && styles.submitDisabled]}
           >
             <Text style={styles.submitText}>
-              {isSubmitting ? "Sending Request..." : "Submit Custom Order Request"}
+              {isSubmitting
+                ? uploadProgress === null
+                  ? "Saving Request..."
+                  : `Uploading Design (${uploadProgress}%)...`
+                : "Submit Custom Order Request"}
             </Text>
           </Pressable>
 

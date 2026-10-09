@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { Worker } from "bullmq";
-import { getConfig, isMicrosoft365Configured } from "./config.js";
+import { getConfig, isGmailInboxConfigured, isMicrosoft365Configured } from "./config.js";
 import { createDatabase } from "./database.js";
 import { writeAuditEvent } from "./audit.js";
 import { createReplyDraft } from "./agent.js";
@@ -9,6 +9,8 @@ import { logger } from "./logger.js";
 import { inboundEmailSchema } from "./inbound-email.js";
 import { createInboundQueue, createQueueConnection, inboundQueueName } from "./queue.js";
 import { startMicrosoft365InboxPolling } from "./microsoft-graph.js";
+import { startGmailInboxPolling } from "./gmail-inbox.js";
+import { getImmediateFinancialAttention } from "./email-attention.js";
 
 const config = getConfig();
 const database = createDatabase(config);
@@ -18,6 +20,49 @@ if (!config.ANTHROPIC_API_KEY) {
 }
 const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
 const inboundQueue = createInboundQueue(redis);
+
+const queueInboundOwnerAlert = async ({
+  inboundId,
+  inbound,
+  category,
+  reason,
+}: {
+  inboundId: string;
+  inbound: { from: string; subject: string; text: string };
+  category: string;
+  reason: string;
+}) => {
+  if (!config.OWNER_ALERT_EMAIL) return;
+  const excerpt = inbound.text.slice(0, 1200);
+  await database.pool.query(
+    `INSERT INTO owner_email_alerts
+       (id, inbound_email_id, recipient_email, subject, body_text)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (inbound_email_id) DO NOTHING`,
+    [
+      randomUUID(),
+      inboundId,
+      config.OWNER_ALERT_EMAIL,
+      `Owner attention: ${inbound.subject}`.replace(/[\r\n]+/g, " ").slice(0, 200),
+      [
+        "An inbound business message needs owner review. No reply has been sent.",
+        "",
+        `Attention category: ${category}`,
+        `Reason: ${reason}`,
+        "",
+        `From: ${inbound.from}`,
+        `Subject: ${inbound.subject}`,
+        "",
+        "Message excerpt:",
+        excerpt,
+        "",
+        "Review the related message and any available reply draft using the authenticated admin API.",
+        `Inbound message ID: ${inboundId}`,
+      ].join("\n"),
+    ],
+  );
+  logger.info({ inboundId, category }, "Queued owner attention alert");
+};
 
 const worker = new Worker(
   inboundQueueName,
@@ -42,20 +87,45 @@ const worker = new Worker(
         [email.id],
       );
       inboundId = existing.rows[0]?.id;
-      if (!inboundId) throw new Error("Inbound email was neither inserted nor found");
-      const existingDraft = await database.pool.query<{ id: string }>(
-        `SELECT id FROM email_reply_drafts WHERE inbound_email_id = $1`,
+    }
+    if (!inboundId) throw new Error("Inbound email was neither inserted nor found");
+    const financialReason = getImmediateFinancialAttention(email);
+    if (financialReason) {
+      await queueInboundOwnerAlert({
+        inboundId,
+        inbound: email,
+        category: "financial_proposition",
+        reason: financialReason,
+      });
+    }
+    if (!inserted.rows[0]) {
+      const existingDraft = await database.pool.query<{
+        id: string;
+        owner_attention_category: string | null;
+        owner_attention_reason: string | null;
+      }>(
+        `SELECT id, owner_attention_category, owner_attention_reason
+         FROM email_reply_drafts
+         WHERE inbound_email_id = $1 AND status = 'pending_review'`,
         [inboundId],
       );
       if (existingDraft.rowCount) {
-        const draftId = existingDraft.rows[0]?.id;
-        if (draftId) {
+        const draft = existingDraft.rows[0];
+        if (draft) {
           await writeAuditEvent(database.pool, {
             eventType: "reply.draft_created",
             entityType: "email_reply_draft",
-            entityId: draftId,
+            entityId: draft.id,
             metadata: { status: "pending_review" },
           });
+          if (draft.owner_attention_category && draft.owner_attention_reason && !financialReason) {
+            await queueInboundOwnerAlert({
+              inboundId,
+              inbound: email,
+              category: draft.owner_attention_category,
+              reason: draft.owner_attention_reason,
+            });
+          }
         }
         logger.info({ jobId: job.id }, "Inbound email already has a reply draft");
         return;
@@ -65,11 +135,17 @@ const worker = new Worker(
       eventType: "email.received",
       entityType: "inbound_email",
       entityId: inboundId,
-      metadata: { source: "signed_webhook" },
+      metadata: {
+        source: email.id.startsWith("gmail:")
+          ? "gmail_poll"
+          : email.id.startsWith("ms365:")
+            ? "microsoft_graph_poll"
+            : "email_webhook",
+      },
     });
 
     try {
-      const bodyText = await createReplyDraft({
+      const result = await createReplyDraft({
         client: anthropic,
         model: config.ANTHROPIC_MODEL,
         email,
@@ -80,11 +156,20 @@ const worker = new Worker(
       const draftId = randomUUID();
       const draft = await database.pool.query<{ id: string }>(
         `INSERT INTO email_reply_drafts
-           (id, inbound_email_id, recipient_email, subject, body_text)
-         VALUES ($1, $2, $3, $4, $5)
+           (id, inbound_email_id, recipient_email, subject, body_text,
+            owner_attention_category, owner_attention_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (inbound_email_id) DO NOTHING
          RETURNING id`,
-        [draftId, inboundId, email.from, `Re: ${email.subject}`.slice(0, 500), bodyText],
+        [
+          draftId,
+          inboundId,
+          email.from,
+          `Re: ${email.subject}`.slice(0, 500),
+          result.draftText,
+          result.ownerAttention?.category ?? null,
+          result.ownerAttention?.reason ?? null,
+        ],
       );
       if (draft.rows[0]) {
         await writeAuditEvent(database.pool, {
@@ -93,6 +178,14 @@ const worker = new Worker(
           entityId: draftId,
           metadata: { status: "pending_review" },
         });
+        if (result.ownerAttention && !financialReason) {
+          await queueInboundOwnerAlert({
+            inboundId,
+            inbound: email,
+            category: result.ownerAttention.category,
+            reason: result.ownerAttention.reason,
+          });
+        }
         logger.info({ inboundId, draftId }, "Reply draft created for human review");
       }
     } catch (error) {
@@ -131,10 +224,21 @@ const stopMicrosoft365Polling = isMicrosoft365Configured(config)
 if (!isMicrosoft365Configured(config)) {
   logger.info("Microsoft 365 inbox polling is not configured");
 }
+const stopGmailInboxPolling = isGmailInboxConfigured(config)
+  ? startGmailInboxPolling({
+      config,
+      pool: database.pool,
+      queue: inboundQueue,
+    })
+  : () => {};
+if (!isGmailInboxConfigured(config)) {
+  logger.info("Gmail inbox polling is not configured");
+}
 
 const shutdown = async (signal: string) => {
   logger.info({ signal }, "Shutting down worker");
   stopMicrosoft365Polling();
+  await stopGmailInboxPolling();
   await Promise.all([worker.close(), inboundQueue.close(), redis.quit(), database.close()]);
   process.exit(0);
 };

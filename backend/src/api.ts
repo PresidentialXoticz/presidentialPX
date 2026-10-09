@@ -7,11 +7,12 @@ import multer from "multer";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { writeAuditEvent } from "./audit.js";
-import { assertApiSecrets, getConfig } from "./config.js";
+import { assertApiSecrets, getConfig, isGmailInboxConfigured, isMicrosoft365Configured } from "./config.js";
 import { createDatabase } from "./database.js";
 import { registerLegalPages } from "./legal.js";
 import { logger } from "./logger.js";
 import { createMailer } from "./mailer.js";
+import { startOwnerEmailAlertPolling } from "./owner-alerts.js";
 import { createInboundQueue, createQueueConnection } from "./queue.js";
 import { inboundEmailSchema, verifyWebhookSignature } from "./inbound-email.js";
 import {
@@ -30,6 +31,10 @@ const database = createDatabase(config);
 const redis = createQueueConnection(config);
 const queue = createInboundQueue(redis);
 const mailer = createMailer(config);
+const stopOwnerEmailAlertPolling = startOwnerEmailAlertPolling({
+  pool: database.pool,
+  mailer,
+});
 const app = express();
 const s3 = new S3Client({
   region: config.S3_REGION || undefined,
@@ -281,25 +286,45 @@ app.post(
       buffer: file.buffer,
     });
     if (!validatedFile) {
-      response.status(400).json({ error: "Upload a valid PNG, JPG, PDF, AI, or SVG file smaller than 10 MB" });
+      response.status(400).json({ error: "Upload a valid PNG, JPG, PDF, AI, or SVG file up to 10 MB" });
       return;
     }
 
     const inquiryId = randomUUID();
     const objectKey = `order-inquiries/${inquiryId}/design.${validatedFile.extension}`;
+    const { name, email, phone, orderType, garment, quantity, color, size, notes, rush } = fields.data;
+    const alertSubject = `New order inquiry${rush === "true" ? " (RUSH)" : ""}: ${name} - ${orderType}`;
+    const alertText = [
+      "A new order inquiry was received.",
+      "",
+      `Name: ${name}`,
+      `Email: ${email}`,
+      `Phone: ${phone || "-"}`,
+      `Order type: ${orderType}`,
+      `Garment: ${garment || "-"}`,
+      `Quantity: ${quantity}`,
+      `Color: ${color || "-"}`,
+      `Size details: ${size || "-"}`,
+      `Rush: ${rush === "true" ? "Yes" : "No"}`,
+      `Notes: ${notes || "-"}`,
+      `Design file: ${validatedFile.safeFileName} (${file.size} bytes)`,
+      "",
+      `Inquiry ID: ${inquiryId}`,
+      "View it in the admin API: GET /admin/order-inquiries",
+    ].join("\n");
     try {
       await s3.send(new PutObjectCommand({
         Bucket: config.S3_BUCKET,
         Key: objectKey,
         Body: file.buffer,
         ContentType: "application/octet-stream",
-      }));
+      }), { abortSignal: AbortSignal.timeout(90_000) });
     } catch (error) {
       logger.error({ err: error, inquiryId }, "Could not store order design upload");
       await s3.send(new DeleteObjectCommand({
         Bucket: config.S3_BUCKET,
         Key: objectKey,
-      })).catch((cleanupError: unknown) => {
+      }), { abortSignal: AbortSignal.timeout(10_000) }).catch((cleanupError: unknown) => {
         logger.error({ err: cleanupError, inquiryId }, "Could not clean up a failed order design upload");
       });
       response.status(502).json({ error: "The design upload could not be stored; please try again" });
@@ -313,7 +338,7 @@ app.post(
       await s3.send(new DeleteObjectCommand({
         Bucket: config.S3_BUCKET,
         Key: objectKey,
-      })).catch((cleanupError: unknown) => {
+      }), { abortSignal: AbortSignal.timeout(10_000) }).catch((cleanupError: unknown) => {
         logger.error({ err: cleanupError, inquiryId }, "Could not clean up an unlinked order design upload");
       });
       next(error);
@@ -357,36 +382,18 @@ app.post(
           designFileSize: file.size,
         })],
       );
+      if (mailer.ownerAlertEmail) {
+        await client.query(
+          `INSERT INTO owner_email_alerts
+             (id, inquiry_id, recipient_email, subject, body_text)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [randomUUID(), inquiryId, mailer.ownerAlertEmail, alertSubject, alertText],
+        );
+      }
       commitAttempted = true;
       await client.query("COMMIT");
       transactionOpen = false;
       response.status(201).json({ id: inquiryId, status: "received" });
-      if (mailer.ownerAlertsEnabled) {
-        const { name, email, phone, orderType, garment, quantity, color, size, notes, rush } = fields.data;
-        void mailer.sendOwnerAlert({
-          subject: `New order inquiry${rush === "true" ? " (RUSH)" : ""}: ${name} - ${orderType}`,
-          text: [
-            "A new order inquiry was received.",
-            "",
-            `Name: ${name}`,
-            `Email: ${email}`,
-            `Phone: ${phone || "-"}`,
-            `Order type: ${orderType}`,
-            `Garment: ${garment || "-"}`,
-            `Quantity: ${quantity}`,
-            `Color: ${color || "-"}`,
-            `Size details: ${size || "-"}`,
-            `Rush: ${rush === "true" ? "Yes" : "No"}`,
-            `Notes: ${notes || "-"}`,
-            `Design file: ${validatedFile.safeFileName} (${file.size} bytes)`,
-            "",
-            `Inquiry ID: ${inquiryId}`,
-            "View it in the admin API: GET /admin/order-inquiries",
-          ].join("\n"),
-        }).catch((alertError: unknown) => {
-          logger.error({ err: alertError, inquiryId }, "Could not send owner order alert");
-        });
-      }
     } catch (error) {
       if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
       if (commitAttempted) {
@@ -395,7 +402,7 @@ app.post(
         await s3.send(new DeleteObjectCommand({
           Bucket: config.S3_BUCKET,
           Key: objectKey,
-        })).catch((cleanupError: unknown) => {
+        }), { abortSignal: AbortSignal.timeout(10_000) }).catch((cleanupError: unknown) => {
           logger.error({ err: cleanupError, inquiryId }, "Could not clean up an unlinked order design upload");
         });
       }
@@ -772,12 +779,164 @@ app.get(
       const result = await database.pool.query(
         `SELECT id, customer_name, customer_email, phone, order_type, garment,
                 quantity, color, size_details, notes, rush_order,
-                design_file_name, design_file_size, received_at
-         FROM order_inquiries
-         ORDER BY received_at DESC
+                design_file_name, design_file_size, received_at,
+                COALESCE(alert.status, 'not_configured') AS owner_email_status,
+                COALESCE(alert.attempts, 0) AS owner_email_attempts
+         FROM order_inquiries AS inquiry
+         LEFT JOIN owner_email_alerts AS alert ON alert.inquiry_id = inquiry.id
+         ORDER BY inquiry.received_at DESC
          LIMIT 100`,
       );
       response.json({ inquiries: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.get(
+  "/admin/email/status",
+  adminLimiter,
+  requireAdmin,
+  async (_request, response, next) => {
+    try {
+      const gmailSync = await database.pool.query<{
+        mailbox_address: string;
+        last_received_at: Date;
+        updated_at: Date;
+      }>(
+        `SELECT mailbox_address, last_received_at, updated_at
+         FROM gmail_mail_sync
+         ORDER BY updated_at DESC
+         LIMIT 1`,
+      );
+      const lastGmailSync = gmailSync.rows[0];
+      const gmailConfigured = isGmailInboxConfigured(config) || Boolean(lastGmailSync);
+      const drafts = await database.pool.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM email_reply_drafts WHERE status = 'pending_review'",
+      );
+      const alerts = await database.pool.query<{ pending: string; failed: string }>(
+        `SELECT count(*) FILTER (WHERE status IN ('pending', 'sending'))::text AS pending,
+                count(*) FILTER (WHERE status = 'failed')::text AS failed
+         FROM owner_email_alerts`,
+      );
+      const gmailSenderConfigured = Boolean(
+        config.GMAIL_CLIENT_ID && config.GMAIL_CLIENT_SECRET && config.GMAIL_REFRESH_TOKEN,
+      );
+      const smtpConfigured = Boolean(config.SMTP_HOST && config.SMTP_USER && config.SMTP_PASSWORD);
+      response.json({
+        inbound: {
+          gmail: {
+            configured: gmailConfigured,
+            mailbox: config.GMAIL_INBOX_ADDRESS || lastGmailSync?.mailbox_address || null,
+            lastReceivedAt: lastGmailSync?.last_received_at ?? null,
+            lastSyncAt: lastGmailSync?.updated_at ?? null,
+          },
+          microsoft365: {
+            configured: isMicrosoft365Configured(config),
+            mailbox: isMicrosoft365Configured(config) ? config.MS365_INBOX_ADDRESS : null,
+          },
+          webhooks: {
+            normalized: Boolean(config.INBOUND_WEBHOOK_SECRET),
+            mailgun: Boolean(config.MAILGUN_WEBHOOK_SIGNING_KEY),
+            postmark: Boolean(config.POSTMARK_WEBHOOK_USER && config.POSTMARK_WEBHOOK_PASSWORD),
+            sendgrid: Boolean(config.SENDGRID_WEBHOOK_USER && config.SENDGRID_WEBHOOK_PASSWORD),
+          },
+        },
+        outbound: {
+          enabled: mailer.enabled,
+          provider: !mailer.enabled ? "disabled" : gmailSenderConfigured ? "gmail_api" : smtpConfigured ? "smtp" : "unavailable",
+          ownerAlertsEnabled: mailer.ownerAlertsEnabled,
+        },
+        pendingReplyDraftCount: Number(drafts.rows[0]?.count ?? 0),
+        ownerEmailAlerts: {
+          pending: Number(alerts.rows[0]?.pending ?? 0),
+          failed: Number(alerts.rows[0]?.failed ?? 0),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.get(
+  "/admin/email/alerts",
+  adminLimiter,
+  requireAdmin,
+  async (_request, response, next) => {
+    try {
+      const result = await database.pool.query(
+        `SELECT id,
+                CASE WHEN inquiry_id IS NOT NULL THEN 'order_inquiry'
+                     ELSE 'inbound_email' END AS entity_type,
+                COALESCE(inquiry_id::text, inbound_email_id::text) AS entity_id,
+                status, attempts, last_error, created_at, updated_at, sent_at
+         FROM owner_email_alerts
+         ORDER BY created_at DESC
+         LIMIT 100`,
+      );
+      response.json({ alerts: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/admin/email/alerts/:id/retry",
+  adminLimiter,
+  requireAdmin,
+  async (request: Request, response: Response, next: NextFunction) => {
+    const alertId = request.params.id;
+    if (typeof alertId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(alertId)) {
+      response.status(400).json({ error: "Invalid email alert ID" });
+      return;
+    }
+    try {
+      const result = await database.pool.query(
+        `UPDATE owner_email_alerts
+         SET status = 'pending', attempts = 0, next_attempt_at = now(),
+             locked_until = NULL, last_error = NULL, updated_at = now()
+         WHERE id = $1 AND status = 'failed'
+         RETURNING id`,
+        [alertId],
+      );
+      if (!result.rowCount) {
+        response.status(404).json({ error: "Failed email alert not found" });
+        return;
+      }
+      response.json({ id: alertId, status: "queued" });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/admin/order-inquiries/:id/alert/retry",
+  adminLimiter,
+  requireAdmin,
+  async (request: Request, response: Response, next: NextFunction) => {
+    const inquiryId = request.params.id;
+    if (typeof inquiryId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inquiryId)) {
+      response.status(400).json({ error: "Invalid order inquiry ID" });
+      return;
+    }
+    try {
+      const result = await database.pool.query(
+        `UPDATE owner_email_alerts
+         SET status = 'pending', attempts = 0, next_attempt_at = now(),
+             locked_until = NULL, last_error = NULL, updated_at = now()
+         WHERE inquiry_id = $1 AND status = 'failed'
+         RETURNING inquiry_id`,
+        [inquiryId],
+      );
+      if (!result.rowCount) {
+        response.status(404).json({ error: "Failed owner email alert not found" });
+        return;
+      }
+      response.json({ id: inquiryId, status: "queued" });
     } catch (error) {
       next(error);
     }
@@ -1456,7 +1615,13 @@ const shutdown = async (signal: string) => {
   }).catch((error: unknown) => {
     logger.error({ err: error }, "Could not close the HTTP server cleanly");
   });
-  await Promise.all([queue.close(), redis.quit(), database.close(), mailer.close()]);
+  await stopOwnerEmailAlertPolling();
+  await Promise.all([
+    queue.close(),
+    redis.quit(),
+    database.close(),
+    mailer.close(),
+  ]);
   s3.destroy();
 };
 
