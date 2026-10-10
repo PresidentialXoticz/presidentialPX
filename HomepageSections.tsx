@@ -1,8 +1,8 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import type { ComponentRef, MutableRefObject } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useSiteText } from "./SiteText";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSiteImages, useSiteText } from "./SiteText";
 
 export type HomepageSectionName = "benefits" | "collection" | "closing";
 export type HomepageNavigationTarget = HomepageSectionName | "services" | "about" | "order";
@@ -99,6 +99,7 @@ export default function HomepageSections({
 }) {
   const [openQuestion, setOpenQuestion] = useState<number | null>(null);
   const t = useSiteText();
+  const { gallery, urlFor } = useSiteImages();
 
   return (
     <>
@@ -248,6 +249,29 @@ export default function HomepageSections({
         </View>
       </LinearGradient>
 
+      {gallery.length ? (
+        <View style={styles.gallerySection}>
+          <View style={styles.contentWidth}>
+            <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, compact && styles.sectionTitleCompact]}>
+              {t("gallery.title")}
+            </Text>
+            <View style={styles.galleryGrid}>
+              {gallery.map((image) => (
+                <View key={image.id} style={[styles.galleryItem, compact && styles.galleryItemCompact]}>
+                  <Image
+                    accessibilityLabel={image.alt || "Presidential Xoticz custom work"}
+                    resizeMode="cover"
+                    source={{ uri: urlFor(image) }}
+                    style={styles.galleryImage}
+                  />
+                  {image.alt ? <Text style={styles.galleryCaption}>{image.alt}</Text> : null}
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+      ) : null}
+
       <LinearGradient
         colors={["#10171f", "#192d33"]}
         end={{ x: 1, y: 1 }}
@@ -341,6 +365,12 @@ function TrustPoint({ title, detail }: { title: string; detail: string }) {
 }
 
 const styles = StyleSheet.create({
+  gallerySection: { backgroundColor: "#f4f1e9", paddingVertical: 64, paddingHorizontal: 20 },
+  galleryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 16, marginTop: 24 },
+  galleryItem: { width: "31.5%", gap: 8 },
+  galleryItemCompact: { width: "100%" },
+  galleryImage: { width: "100%", aspectRatio: 1, borderRadius: 12, backgroundColor: "#e6eee9" },
+  galleryCaption: { fontSize: 15, lineHeight: 22, color: "#33414a" },
   contentWidth: { alignSelf: "center", maxWidth: 1080, width: "100%" },
   trustBar: {
     alignSelf: "center",

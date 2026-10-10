@@ -23,6 +23,7 @@ export const siteTextDefaults = {
   "quality.description": "We focus on consistent prints and durable materials. Share your design and requirements, and we'll follow up with a proof and timeline.",
   "story.title": "We built the brand we couldn't find.",
   "story.description": "Presidential Xoticz started with a simple frustration: clothing that didn't fit, prints that faded, and brands that didn't feel like they were paying attention. We're building custom apparel around quality, fit, and the freedom to feel like yourself.",
+  "gallery.title": "Our Work",
   "faq.title": "A few good questions.",
   "closing.title": "Your Style Is Waiting.",
   "closing.description": "Browse custom apparel and printing options, or start a custom order today — made for you and designed for everyday wear.",

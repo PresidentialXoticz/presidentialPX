@@ -4,7 +4,7 @@ import AboutPage from "./AboutPage";
 import OrderPage from "./OrderPage";
 import CreedPage from "./CreedPage";
 import AdminPage from "./AdminPage";
-import { SiteTextProvider, useSiteText } from "./SiteText";
+import { SiteTextProvider, useSiteImages, useSiteText } from "./SiteText";
 import HomepageSections, { type HomepageSectionRefs } from "./HomepageSections";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentRef } from "react";
@@ -56,6 +56,7 @@ export default function App() {
 
 function Storefront() {
   const t = useSiteText();
+  const { hero: heroImage, urlFor: siteImageUrl } = useSiteImages();
   const safeArea = useRef<ComponentRef<typeof SafeAreaView>>(null);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   const sectionRefs = useRef<HomepageSectionRefs>({});
@@ -225,9 +226,9 @@ function Storefront() {
             </View>
             <View style={[styles.emblemFrame, { width: emblemSize, height: emblemSize }]}>
               <Image
-                accessibilityLabel="Presidential Xoticz gorilla holding a glass brand emblem"
+                accessibilityLabel={heroImage?.alt || "Presidential Xoticz gorilla holding a glass brand emblem"}
                 resizeMode="contain"
-                source={require("./Brandy Glass.png")}
+                source={heroImage ? { uri: siteImageUrl(heroImage) } : require("./Brandy Glass.png")}
                 style={styles.emblem}
               />
             </View>

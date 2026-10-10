@@ -1,32 +1,53 @@
-import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import type { SiteImage } from "./SiteText";
 
 type Field = { key: string; group: string; label: string; maxLength: number; value: string };
 type Proposal = {
   message: string;
   errors: string[];
   changes: { key: string; value: string; label: string; before: string }[];
+  removals: SiteImage[];
 };
 
+const pickImageFile = () =>
+  new Promise<File | null>((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/webp";
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+
 export default function AdminPage({ backendUrl }: { backendUrl: string }) {
+  const { width } = useWindowDimensions();
+  const wide = width >= 1000;
   const [token, setToken] = useState("");
   const [fields, setFields] = useState<Field[] | null>(null);
+  const [images, setImages] = useState<SiteImage[]>([]);
+  const [galleryLimit, setGalleryLimit] = useState(12);
   const [aiAvailable, setAiAvailable] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [caption, setCaption] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<"edit" | "preview">("edit");
+  const [frameKey, setFrameKey] = useState(0);
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const siteUrl = typeof window === "undefined" ? "/" : `${window.location.origin}/`;
 
-  const call = useCallback(
-    async (path: string, body?: unknown) => {
+  const request = useCallback(
+    async (path: string, init: { method?: string; body?: unknown; form?: FormData } = {}) => {
       const response = await fetch(`${backendUrl}${path}`, {
-        method: body === undefined && !path.endsWith("/undo") ? "GET" : "POST",
+        method: init.method ?? "GET",
         headers: {
           Authorization: `Bearer ${token.trim()}`,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       });
       const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       if (!response.ok) {
@@ -42,11 +63,13 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
   );
 
   const load = useCallback(async () => {
-    const data = await call("/admin/site-content");
+    const data = await request("/admin/site-content");
     setFields(data.fields as Field[]);
+    setImages(data.images as SiteImage[]);
+    setGalleryLimit(Number(data.galleryLimit) || 12);
     setAiAvailable(Boolean(data.aiAvailable));
     setEdits({});
-  }, [call]);
+  }, [request]);
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
@@ -64,12 +87,43 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
     if (typeof document !== "undefined") document.title = "Owner tools | Presidential Xoticz";
   }, []);
 
+  const pendingEdits = useMemo(
+    () => Object.entries(edits)
+      .filter(([key, value]) => value !== fields?.find((field) => field.key === key)?.value)
+      .map(([key, value]) => ({ key, value })),
+    [edits, fields],
+  );
+
+  // Unpublished edits and the suggested change are shown live in the preview before anything is published.
+  const previewOverrides = useMemo(() => {
+    const overrides: Record<string, string> = {};
+    for (const edit of pendingEdits) if (edit.value.trim()) overrides[edit.key] = edit.value;
+    for (const change of proposal?.changes ?? []) overrides[change.key] = change.value;
+    return overrides;
+  }, [pendingEdits, proposal]);
+
+  const sendPreview = useCallback(() => {
+    frame.current?.contentWindow?.postMessage(
+      { type: "px-site-preview", overrides: previewOverrides },
+      window.location.origin,
+    );
+  }, [previewOverrides]);
+
+  useEffect(() => {
+    sendPreview();
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin === window.location.origin && event.data?.type === "px-site-preview-ready") sendPreview();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [sendPreview, frameKey, tab, fields]);
+
   if (!fields) {
     return (
       <View style={styles.page}>
         <View style={styles.card}>
           <Text style={styles.title}>Owner tools</Text>
-          <Text style={styles.help}>Enter your access key to change the wording on your website.</Text>
+          <Text style={styles.help}>Enter your access key to change the wording and photos on your website.</Text>
           <TextInput
             accessibilityLabel="Access key"
             autoCapitalize="none"
@@ -95,27 +149,54 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
     );
   }
 
-  const apply = (changes: { key: string; value: string }[], success: string) =>
+  const refresh = async (message: string) => {
+    await load();
+    setFrameKey((key) => key + 1);
+    setProposal(null);
+    setPrompt("");
+    setNotice(message);
+  };
+
+  const apply = (body: { changes: { key: string; value: string }[]; removeImageIds?: string[] }) =>
     run(async () => {
-      await call("/admin/site-content/apply", { changes });
-      await load();
-      setProposal(null);
-      setPrompt("");
-      setNotice(success);
+      await request("/admin/site-content/apply", { method: "POST", body });
+      await refresh("Published. Your website now shows the change.");
     });
 
-  const pendingEdits = Object.entries(edits)
-    .filter(([key, value]) => value !== fields.find((field) => field.key === key)?.value)
-    .map(([key, value]) => ({ key, value }));
-  const groups = [...new Set(fields.map((field) => field.group))];
+  const upload = (slot: "hero" | "gallery") =>
+    run(async () => {
+      const file = await pickImageFile();
+      if (!file) return;
+      const form = new FormData();
+      form.append("slot", slot);
+      form.append("alt", caption);
+      form.append("image", file);
+      await request("/admin/site-images", { method: "POST", form });
+      setCaption("");
+      await refresh(slot === "hero" ? "Published. Your main picture was replaced." : "Published. The photo was added to your gallery.");
+    });
 
-  return (
-    <View style={styles.page}>
+  const removeImage = (image: SiteImage) => {
+    if (typeof window !== "undefined" && !window.confirm("Remove this photo from your website?")) return;
+    void run(async () => {
+      await request(`/admin/site-images/${image.id}/remove`, { method: "POST" });
+      await refresh(image.slot === "hero" ? "Published. The original main picture is back." : "Published. The photo was removed.");
+    });
+  };
+
+  const groups = [...new Set(fields.map((field) => field.group))];
+  const hero = images.find((image) => image.slot === "hero");
+  const gallery = images.filter((image) => image.slot === "gallery");
+  const succeeded = notice.startsWith("Published") || notice.startsWith("Undone");
+  const proposalHasWork = Boolean(proposal?.changes.length || proposal?.removals.length);
+
+  const controls = (
+    <View style={styles.column}>
       <View style={styles.card}>
         <Text style={styles.title}>Change your website</Text>
         <Text style={styles.help}>
-          Describe what you want, for example: &quot;Change the main headline to Spring Sale starts now.&quot;
-          You will see a preview before anything goes live.
+          Describe what you want, for example: &quot;Change the main headline to Spring Sale starts now&quot; or
+          &quot;Remove the hoodie photo.&quot; You will see it in the preview before anything goes live.
         </Text>
         {aiAvailable ? (
           <>
@@ -132,7 +213,8 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
               accessibilityRole="button"
               disabled={busy || prompt.trim().length < 3}
               onPress={() => run(async () => {
-                setProposal((await call("/admin/site-content/propose", { prompt })) as unknown as Proposal);
+                setProposal((await request("/admin/site-content/propose", { method: "POST", body: { prompt } })) as unknown as Proposal);
+                setTab("preview");
               })}
               style={[styles.button, (busy || prompt.trim().length < 3) && styles.disabled]}
             >
@@ -154,12 +236,22 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
                 <Text style={styles.after}>New: {change.value}</Text>
               </View>
             ))}
-            {proposal.changes.length ? (
+            {proposal.removals.map((image) => (
+              <View key={image.id} style={styles.change}>
+                <Text style={styles.label}>Remove photo</Text>
+                <Image source={{ uri: `${backendUrl}/site-images/${image.id}` }} style={styles.thumb} />
+                <Text style={styles.before}>{image.alt || (image.slot === "hero" ? "Main picture" : "Gallery photo")}</Text>
+              </View>
+            ))}
+            {proposalHasWork ? (
               <View style={styles.row}>
                 <Pressable
                   accessibilityRole="button"
                   disabled={busy}
-                  onPress={() => apply(proposal.changes.map(({ key, value }) => ({ key, value })), "Published. Your website now shows the change.")}
+                  onPress={() => apply({
+                    changes: proposal.changes.map(({ key, value }) => ({ key, value })),
+                    removeImageIds: proposal.removals.map((image) => image.id),
+                  })}
                   style={[styles.button, busy && styles.disabled]}
                 >
                   <Text style={styles.buttonText}>Publish</Text>
@@ -172,20 +264,47 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
           </View>
         ) : null}
 
-        {notice ? <Text style={notice.startsWith("Published") || notice.startsWith("Undone") ? styles.success : styles.error}>{notice}</Text> : null}
+        {notice ? <Text style={succeeded ? styles.success : styles.error}>{notice}</Text> : null}
 
         <Pressable
           accessibilityRole="button"
           disabled={busy}
           onPress={() => run(async () => {
-            await call("/admin/site-content/undo");
-            await load();
-            setNotice("Undone. Your last change was removed.");
+            await request("/admin/site-content/undo", { method: "POST" });
+            await refresh("Undone. Your last wording change was removed.");
           })}
           style={styles.secondary}
         >
-          <Text style={styles.secondaryText}>Undo my last published change</Text>
+          <Text style={styles.secondaryText}>Undo my last wording change</Text>
         </Pressable>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Photos</Text>
+        <Text style={styles.help}>
+          Photos go live as soon as you add them. PNG, JPG or WEBP, up to 5 MB. You can add up to {galleryLimit} gallery photos.
+        </Text>
+        <TextInput
+          accessibilityLabel="Photo caption"
+          maxLength={120}
+          onChangeText={setCaption}
+          placeholder="Caption for the next photo (optional)"
+          style={styles.input}
+          value={caption}
+        />
+        <View style={styles.row}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => upload("gallery")} style={[styles.button, busy && styles.disabled]}>
+            <Text style={styles.buttonText}>Add gallery photo</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => upload("hero")} style={[styles.secondary, busy && styles.disabled]}>
+            <Text style={styles.secondaryText}>Replace main picture</Text>
+          </Pressable>
+        </View>
+        {hero ? <PhotoRow backendUrl={backendUrl} image={hero} label="Main picture (replaced)" onRemove={removeImage} /> : null}
+        {gallery.map((image) => (
+          <PhotoRow backendUrl={backendUrl} image={image} key={image.id} label="Gallery photo" onRemove={removeImage} />
+        ))}
+        {!hero && !gallery.length ? <Text style={styles.help}>No photos added yet.</Text> : null}
       </View>
 
       <View style={styles.card}>
@@ -210,7 +329,7 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
         <Pressable
           accessibilityRole="button"
           disabled={busy || !pendingEdits.length}
-          onPress={() => apply(pendingEdits, "Published. Your website now shows the change.")}
+          onPress={() => apply({ changes: pendingEdits })}
           style={[styles.button, (busy || !pendingEdits.length) && styles.disabled]}
         >
           <Text style={styles.buttonText}>{pendingEdits.length ? `Publish ${pendingEdits.length} edit(s)` : "No edits yet"}</Text>
@@ -218,10 +337,101 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
       </View>
     </View>
   );
+
+  const previewPane = (
+    <View style={[styles.previewPane, wide && styles.previewPaneWide]}>
+      <Text style={styles.previewLabel}>
+        Live preview{Object.keys(previewOverrides).length ? " — showing your unpublished changes" : ""}
+      </Text>
+      {createElement("iframe", {
+        key: frameKey,
+        ref: frame,
+        src: `${siteUrl}#preview`,
+        title: "Preview of your website",
+        onLoad: sendPreview,
+        style: { border: "1px solid #9aa7ad", borderRadius: 12, width: "100%", flex: 1, minHeight: 560, background: "#fff" },
+      })}
+    </View>
+  );
+
+  return (
+    <View style={styles.page}>
+      <View style={styles.topBar}>
+        <Text style={styles.topTitle}>Owner tools</Text>
+        <View style={styles.row}>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => window.open(siteUrl, "_blank", "noopener")}
+            style={styles.secondary}
+          >
+            <Text style={styles.secondaryText}>Open my website</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => window.location.assign(siteUrl)}
+            style={styles.secondary}
+          >
+            <Text style={styles.secondaryText}>Back to website</Text>
+          </Pressable>
+        </View>
+      </View>
+      {wide ? (
+        <View style={styles.split}>
+          <View style={styles.leftPane}>{controls}</View>
+          {previewPane}
+        </View>
+      ) : (
+        <>
+          <View style={styles.row}>
+            <Pressable accessibilityRole="button" onPress={() => setTab("edit")} style={tab === "edit" ? styles.button : styles.secondary}>
+              <Text style={tab === "edit" ? styles.buttonText : styles.secondaryText}>Edit</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setTab("preview")} style={tab === "preview" ? styles.button : styles.secondary}>
+              <Text style={tab === "preview" ? styles.buttonText : styles.secondaryText}>See my website</Text>
+            </Pressable>
+          </View>
+          {tab === "edit" ? controls : previewPane}
+        </>
+      )}
+    </View>
+  );
+}
+
+function PhotoRow({
+  backendUrl,
+  image,
+  label,
+  onRemove,
+}: {
+  backendUrl: string;
+  image: SiteImage;
+  label: string;
+  onRemove: (image: SiteImage) => void;
+}) {
+  return (
+    <View style={styles.photoRow}>
+      <Image accessibilityLabel={image.alt || label} source={{ uri: `${backendUrl}/site-images/${image.id}` }} style={styles.thumb} />
+      <View style={styles.photoInfo}>
+        <Text style={styles.label}>{label}</Text>
+        {image.alt ? <Text style={styles.before}>{image.alt}</Text> : null}
+      </View>
+      <Pressable accessibilityRole="button" onPress={() => onRemove(image)} style={styles.secondary}>
+        <Text style={styles.secondaryText}>Remove</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  page: { backgroundColor: "#f4f1e9", padding: 16, gap: 16, minHeight: 600, alignItems: "center" },
+  page: { backgroundColor: "#f4f1e9", padding: 16, gap: 16, minHeight: 600, width: "100%" },
+  topBar: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 },
+  topTitle: { fontSize: 22, fontWeight: "700", color: "#111b21" },
+  split: { flexDirection: "row", gap: 16, alignItems: "flex-start" },
+  leftPane: { width: 460 },
+  column: { gap: 16, width: "100%" },
+  previewPane: { gap: 8, width: "100%", minHeight: 600 },
+  previewPaneWide: { flex: 1, height: 820 },
+  previewLabel: { fontSize: 14, fontWeight: "600", color: "#33414a" },
   card: { backgroundColor: "#ffffff", borderRadius: 12, padding: 20, gap: 12, width: "100%", maxWidth: 760 },
   title: { fontSize: 24, fontWeight: "700", color: "#111b21" },
   help: { fontSize: 16, lineHeight: 24, color: "#33414a" },
@@ -239,6 +449,9 @@ const styles = StyleSheet.create({
   before: { color: "#5b676e", fontSize: 15 },
   after: { color: "#111b21", fontSize: 16, fontWeight: "600" },
   row: { flexDirection: "row", gap: 12, flexWrap: "wrap" },
+  photoRow: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
+  photoInfo: { flex: 1, minWidth: 120, gap: 2 },
+  thumb: { width: 72, height: 72, borderRadius: 8, backgroundColor: "#e6eee9" },
   group: { gap: 10, marginTop: 8 },
   groupTitle: { fontSize: 18, fontWeight: "700", color: "#173a37" },
   field: { gap: 6 },

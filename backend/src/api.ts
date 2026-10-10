@@ -26,6 +26,16 @@ import {
 import { createSquarePaymentLink, parseSquarePaymentEvent, verifySquareWebhookSignature } from "./square.js";
 import { orderInquirySchema, validateDesignUpload } from "./order-inquiry.js";
 import {
+  addSiteImage,
+  cleanAltText,
+  detectImageType,
+  getSiteImageFile,
+  listSiteImages,
+  maxGalleryImages,
+  maxSiteImageBytes,
+  removeSiteImages,
+} from "./site-images.js";
+import {
   applySiteTextChanges,
   loadSiteTextOverrides,
   proposeSiteTextChanges,
@@ -1624,12 +1634,22 @@ const siteContentAnthropic = config.ANTHROPIC_API_KEY
   ? new Anthropic({ apiKey: config.ANTHROPIC_API_KEY })
   : null;
 const siteContentRequestSchema = z.object({ prompt: z.string().trim().min(3).max(1000) });
-const siteContentApplySchema = z.object({ changes: z.array(siteTextChangeSchema).min(1).max(30) });
+const siteContentApplySchema = z.object({
+  changes: z.array(siteTextChangeSchema).max(30).default([]),
+  removeImageIds: z.array(z.string().uuid()).max(12).default([]),
+}).refine((body) => body.changes.length > 0 || body.removeImageIds.length > 0);
+const parseSiteImageForm = multer({
+  storage: multer.memoryStorage(),
+  limits: { fields: 3, fieldSize: 1024, files: 1, fileSize: maxSiteImageBytes, parts: 4 },
+}).single("image");
 
 app.get("/site-content", async (_request, response, next) => {
   try {
-    response.setHeader("Cache-Control", "public, max-age=30");
-    response.json({ overrides: await loadSiteTextOverrides(database.pool) });
+    response.setHeader("Cache-Control", "no-cache");
+    response.json({
+      overrides: await loadSiteTextOverrides(database.pool),
+      images: await listSiteImages(database.pool),
+    });
   } catch (error) {
     next(error);
   }
@@ -1640,6 +1660,8 @@ app.get("/admin/site-content", adminLimiter, requireAdmin, async (_request, resp
     const overrides = await loadSiteTextOverrides(database.pool);
     response.json({
       aiAvailable: Boolean(siteContentAnthropic),
+      images: await listSiteImages(database.pool),
+      galleryLimit: maxGalleryImages,
       fields: siteTextFields.map((field) => ({
         key: field.key,
         group: field.group,
@@ -1670,17 +1692,20 @@ app.post(
       return;
     }
     try {
+      const currentImages = await listSiteImages(database.pool);
       const proposal = await proposeSiteTextChanges({
         client: siteContentAnthropic,
         model: config.ANTHROPIC_MODEL,
         prompt: parsed.data.prompt,
         currentValues: await loadSiteTextOverrides(database.pool),
+        images: currentImages,
       });
       const labels = new Map(siteTextFields.map((field) => [field.key, field]));
       const overrides = await loadSiteTextOverrides(database.pool);
       response.json({
         message: proposal.message,
         errors: proposal.errors,
+        removals: currentImages.filter((image) => proposal.removeImageIds.includes(image.id)),
         changes: proposal.changes.map((change) => ({
           ...change,
           label: `${labels.get(change.key)?.group}: ${labels.get(change.key)?.label}`,
@@ -1706,12 +1731,23 @@ app.post(
       return;
     }
     const { valid, errors } = validateSiteTextChanges(parsed.data.changes);
-    if (errors.length || !valid.length) {
+    if (errors.length || (!valid.length && !parsed.data.removeImageIds.length)) {
       response.status(422).json({ error: errors[0] ?? "No valid changes were provided", errors });
       return;
     }
     try {
-      const result = await applySiteTextChanges(database.pool, valid);
+      const removedImages = await removeSiteImages(database.pool, parsed.data.removeImageIds);
+      if (!valid.length) {
+        await writeAuditEvent(database.pool, {
+          eventType: "site_images.removed",
+          entityType: "site_image_batch",
+          entityId: randomUUID(),
+          metadata: { images: removedImages },
+        });
+        response.json({ applied: 0, removedImages });
+        return;
+      }
+      const result = { ...(await applySiteTextChanges(database.pool, valid)), removedImages };
       await writeAuditEvent(database.pool, {
         eventType: "site_content.updated",
         entityType: "site_content_batch",
@@ -1724,6 +1760,121 @@ app.post(
     }
   },
 );
+
+app.post(
+  "/admin/site-images",
+  adminLimiter,
+  requireAdmin,
+  (request, response, next) => {
+    parseSiteImageForm(request, response, (error: unknown) => {
+      if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+        response.status(413).json({ error: "Photos must be 5 MB or smaller" });
+        return;
+      }
+      next(error);
+    });
+  },
+  async (request, response, next) => {
+    const file = request.file;
+    const slot = request.body?.slot === "hero" ? "hero" : request.body?.slot === "gallery" ? "gallery" : null;
+    if (!file || !slot) {
+      response.status(400).json({ error: "Choose a photo and where it should go" });
+      return;
+    }
+    const type = detectImageType(file.buffer);
+    if (!type) {
+      response.status(422).json({ error: "Use a PNG, JPG, or WEBP photo" });
+      return;
+    }
+    if (!orderStorageConfigured()) {
+      response.status(503).json({ error: "Photo storage is not set up yet" });
+      return;
+    }
+    const id = randomUUID();
+    const objectKey = `site-images/${id}.${type.extension}`;
+    try {
+      await s3.send(new PutObjectCommand({
+        Bucket: config.S3_BUCKET,
+        Key: objectKey,
+        Body: file.buffer,
+        ContentType: type.contentType,
+      }), { abortSignal: AbortSignal.timeout(60_000) });
+      const added = await addSiteImage(database.pool, {
+        id,
+        slot,
+        objectKey,
+        contentType: type.contentType,
+        alt: cleanAltText(request.body?.alt),
+      });
+      if (!added.ok) {
+        await s3.send(new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: objectKey }))
+          .catch(() => undefined);
+        response.status(409).json({ error: `The gallery already has ${maxGalleryImages} photos. Remove one first.` });
+        return;
+      }
+      await writeAuditEvent(database.pool, {
+        eventType: "site_images.added",
+        entityType: "site_image",
+        entityId: id,
+        metadata: { slot },
+      });
+      response.status(201).json({ id, slot });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post("/admin/site-images/:id/remove", adminLimiter, requireAdmin, async (request, response, next) => {
+  const id = z.string().uuid().safeParse(request.params.id);
+  if (!id.success) {
+    response.status(400).json({ error: "Unknown photo" });
+    return;
+  }
+  try {
+    const removed = await removeSiteImages(database.pool, [id.data]);
+    if (!removed) {
+      response.status(404).json({ error: "That photo was already removed" });
+      return;
+    }
+    await writeAuditEvent(database.pool, {
+      eventType: "site_images.removed",
+      entityType: "site_image",
+      entityId: id.data,
+    });
+    response.json({ removed });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/site-images/:id", async (request, response, next) => {
+  const id = z.string().uuid().safeParse(request.params.id);
+  if (!id.success) {
+    response.sendStatus(404);
+    return;
+  }
+  try {
+    const file = await getSiteImageFile(database.pool, id.data);
+    if (!file) {
+      response.sendStatus(404);
+      return;
+    }
+    const object = await s3.send(new GetObjectCommand({ Bucket: config.S3_BUCKET, Key: file.objectKey }), {
+      abortSignal: AbortSignal.timeout(20_000),
+    });
+    if (!object.Body) {
+      response.sendStatus(404);
+      return;
+    }
+    response.setHeader("Content-Type", file.contentType);
+    response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    response.setHeader("Cache-Control", "public, max-age=86400, immutable");
+    response.send(Buffer.from(await object.Body.transformToByteArray()));
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.post("/admin/site-content/undo", adminLimiter, requireAdmin, async (_request, response, next) => {
   try {
