@@ -32,6 +32,15 @@ const redis = createQueueConnection(config);
 const queue = createInboundQueue(redis);
 const mailer = createMailer(config);
 const app = express();
+app.set("trust proxy", 1);
+const attachmentContentTypes: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  pdf: "application/pdf",
+  svg: "image/svg+xml",
+  ai: "application/postscript",
+};
 const s3 = new S3Client({
   region: config.S3_REGION || undefined,
   endpoint: config.S3_ENDPOINT || undefined,
@@ -55,7 +64,7 @@ const stopOwnerEmailAlertPolling = startOwnerEmailAlertPolling({
     return {
       filename: fileName.replace(/[^\w.-]/g, "_"),
       content: Buffer.from(await object.Body.transformToByteArray()),
-      contentType: "application/octet-stream",
+      contentType: attachmentContentTypes[fileName.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream",
     };
   },
 });
@@ -792,7 +801,7 @@ app.get(
   async (_request, response, next) => {
     try {
       const result = await database.pool.query(
-        `SELECT id, customer_name, customer_email, phone, order_type, garment,
+        `SELECT inquiry.id, customer_name, customer_email, phone, order_type, garment,
                 quantity, color, size_details, notes, rush_order,
                 design_file_name, design_file_size, received_at,
                 COALESCE(alert.status, 'not_configured') AS owner_email_status,
