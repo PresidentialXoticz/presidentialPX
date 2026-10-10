@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -24,6 +25,15 @@ import {
 } from "./providers.js";
 import { createSquarePaymentLink, parseSquarePaymentEvent, verifySquareWebhookSignature } from "./square.js";
 import { orderInquirySchema, validateDesignUpload } from "./order-inquiry.js";
+import {
+  applySiteTextChanges,
+  loadSiteTextOverrides,
+  proposeSiteTextChanges,
+  siteTextChangeSchema,
+  siteTextFields,
+  undoLastSiteTextChange,
+  validateSiteTextChanges,
+} from "./site-content.js";
 
 const config = getConfig();
 assertApiSecrets(config);
@@ -1603,6 +1613,136 @@ app.post(
     }
   },
 );
+
+const siteContentProposalLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const siteContentAnthropic = config.ANTHROPIC_API_KEY
+  ? new Anthropic({ apiKey: config.ANTHROPIC_API_KEY })
+  : null;
+const siteContentRequestSchema = z.object({ prompt: z.string().trim().min(3).max(1000) });
+const siteContentApplySchema = z.object({ changes: z.array(siteTextChangeSchema).min(1).max(30) });
+
+app.get("/site-content", async (_request, response, next) => {
+  try {
+    response.setHeader("Cache-Control", "public, max-age=30");
+    response.json({ overrides: await loadSiteTextOverrides(database.pool) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/admin/site-content", adminLimiter, requireAdmin, async (_request, response, next) => {
+  try {
+    const overrides = await loadSiteTextOverrides(database.pool);
+    response.json({
+      aiAvailable: Boolean(siteContentAnthropic),
+      fields: siteTextFields.map((field) => ({
+        key: field.key,
+        group: field.group,
+        label: field.label,
+        maxLength: field.maxLength,
+        value: overrides[field.key] ?? field.defaultValue,
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post(
+  "/admin/site-content/propose",
+  adminLimiter,
+  requireAdmin,
+  siteContentProposalLimiter,
+  express.json({ limit: "4kb" }),
+  async (request, response, next) => {
+    const parsed = siteContentRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: "Describe the change you want in a few words" });
+      return;
+    }
+    if (!siteContentAnthropic) {
+      response.status(503).json({ error: "Prompt editing is not turned on yet. Use the edit boxes below." });
+      return;
+    }
+    try {
+      const proposal = await proposeSiteTextChanges({
+        client: siteContentAnthropic,
+        model: config.ANTHROPIC_MODEL,
+        prompt: parsed.data.prompt,
+        currentValues: await loadSiteTextOverrides(database.pool),
+      });
+      const labels = new Map(siteTextFields.map((field) => [field.key, field]));
+      const overrides = await loadSiteTextOverrides(database.pool);
+      response.json({
+        message: proposal.message,
+        errors: proposal.errors,
+        changes: proposal.changes.map((change) => ({
+          ...change,
+          label: `${labels.get(change.key)?.group}: ${labels.get(change.key)?.label}`,
+          before: overrides[change.key] ?? labels.get(change.key)?.defaultValue ?? "",
+        })),
+      });
+    } catch (error) {
+      logger.error({ err: error }, "Could not interpret site content request");
+      response.status(502).json({ error: "The assistant could not answer right now. Try again or use the edit boxes." });
+    }
+  },
+);
+
+app.post(
+  "/admin/site-content/apply",
+  adminLimiter,
+  requireAdmin,
+  express.json({ limit: "32kb" }),
+  async (request, response, next) => {
+    const parsed = siteContentApplySchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: "No valid changes were provided" });
+      return;
+    }
+    const { valid, errors } = validateSiteTextChanges(parsed.data.changes);
+    if (errors.length || !valid.length) {
+      response.status(422).json({ error: errors[0] ?? "No valid changes were provided", errors });
+      return;
+    }
+    try {
+      const result = await applySiteTextChanges(database.pool, valid);
+      await writeAuditEvent(database.pool, {
+        eventType: "site_content.updated",
+        entityType: "site_content_batch",
+        entityId: result.batchId,
+        metadata: { fields: result.applied },
+      });
+      response.json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post("/admin/site-content/undo", adminLimiter, requireAdmin, async (_request, response, next) => {
+  try {
+    const result = await undoLastSiteTextChange(database.pool);
+    if (!result) {
+      response.status(404).json({ error: "There is nothing to undo" });
+      return;
+    }
+    await writeAuditEvent(database.pool, {
+      eventType: "site_content.undone",
+      entityType: "site_content_batch",
+      entityId: result.batchId,
+      metadata: { fields: result.reverted },
+    });
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
   logger.error({ err: error }, "API request failed");

@@ -3,6 +3,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import AboutPage from "./AboutPage";
 import OrderPage from "./OrderPage";
 import CreedPage from "./CreedPage";
+import AdminPage from "./AdminPage";
+import { SiteTextProvider, useSiteText } from "./SiteText";
 import HomepageSections, { type HomepageSectionRefs } from "./HomepageSections";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentRef } from "react";
@@ -34,6 +36,26 @@ const navigationItems: { label: string; section: SectionName }[] = [
 ];
 
 export default function App() {
+  const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+  const isAdmin = typeof window !== "undefined" && window.location.hash === "#admin";
+  if (isAdmin) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#f4f1e9" }}>
+        <ScrollView>
+          <AdminPage backendUrl={backendUrl} />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+  return (
+    <SiteTextProvider backendUrl={backendUrl}>
+      <Storefront />
+    </SiteTextProvider>
+  );
+}
+
+function Storefront() {
+  const t = useSiteText();
   const safeArea = useRef<ComponentRef<typeof SafeAreaView>>(null);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   const sectionRefs = useRef<HomepageSectionRefs>({});
@@ -169,17 +191,16 @@ export default function App() {
         >
           <View style={[styles.hero, compact && styles.heroCompact]}>
             <View style={[styles.heroCopy, compact && styles.heroCopyCompact]}>
-              <Text style={styles.eyebrow}>SACRAMENTO, CA · EST. 2026</Text>
+              <Text style={styles.eyebrow}>{t("hero.eyebrow")}</Text>
               <Text
                 accessibilityRole="header"
                 aria-level={1}
                 style={[styles.heroTitle, compact && styles.heroTitleCompact]}
               >
-                Custom Clothing & Printing, Made for You.
+                {t("hero.title")}
               </Text>
               <Text style={styles.heroDescription}>
-                Premium streetwear designed to fit every body, every story, and
-                every budget — without compromising on quality.
+                {t("hero.description")}
               </Text>
               <View style={[styles.heroActions, compact && styles.heroActionsCompact]}>
                 <Pressable
@@ -187,7 +208,7 @@ export default function App() {
                   onPress={() => navigateTo("services")}
                   style={styles.primaryButton}
                 >
-                  <Text style={styles.primaryButtonText}>Explore Services</Text>
+                  <Text style={styles.primaryButtonText}>{t("hero.primaryButton")}</Text>
                   <Text aria-hidden style={styles.buttonArrow}>
                     -&gt;
                   </Text>
@@ -197,10 +218,10 @@ export default function App() {
                   onPress={() => navigateTo("order")}
                   style={styles.secondaryButton}
                 >
-                  <Text style={styles.secondaryButtonText}>Design Your Own</Text>
+                  <Text style={styles.secondaryButtonText}>{t("hero.secondaryButton")}</Text>
                 </Pressable>
               </View>
-              <Text style={styles.heroFootnote}>LIVE LUXURIOUS</Text>
+              <Text style={styles.heroFootnote}>{t("hero.footnote")}</Text>
             </View>
             <View style={[styles.emblemFrame, { width: emblemSize, height: emblemSize }]}>
               <Image

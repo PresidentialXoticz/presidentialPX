@@ -415,3 +415,8 @@ Backend commands (run from `backend/`): `npm.cmd ci`, `npm.cmd run build`, `npm.
 # presidentialPX
 web-site full stack.
 >>>>>>> 29228473e99fc3926a6049c15aeffb5c1581de47
+
+## Owner website editor
+
+Open https://www.presidentialxoticz.com/#admin and enter the API's ADMIN_API_TOKEN as the access key. The owner can type a plain-language request (interpreted by Claude through the backend, which only allows the fixed text fields in ackend/src/site-content.ts) or edit fields directly; every change is previewed, audited, and can be undone. Overrides are stored in site_content_overrides (migration  06). Keep siteTextDefaults.ts in sync with the backend registry; a backend test enforces it.
+

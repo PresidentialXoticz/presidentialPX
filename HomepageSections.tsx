@@ -2,6 +2,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import type { ComponentRef, MutableRefObject } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSiteText } from "./SiteText";
 
 export type HomepageSectionName = "benefits" | "collection" | "closing";
 export type HomepageNavigationTarget = HomepageSectionName | "services" | "about" | "order";
@@ -97,14 +98,15 @@ export default function HomepageSections({
   sectionRefs: MutableRefObject<HomepageSectionRefs>;
 }) {
   const [openQuestion, setOpenQuestion] = useState<number | null>(null);
+  const t = useSiteText();
 
   return (
     <>
       <View style={[styles.trustBar, compact && styles.trustBarCompact]}>
-        <TrustPoint title="Made to Order" detail="Custom designs, your way" />
-        <TrustPoint title="Built for Wear" detail="Prints made to last" />
-        <TrustPoint title="Made for Everyone" detail="Inclusive fit guidance" />
-        <TrustPoint title="One or One Hundred" detail="Personal or bulk orders" />
+        <TrustPoint title={t("trust.1.title")} detail={t("trust.1.detail")} />
+        <TrustPoint title={t("trust.2.title")} detail={t("trust.2.detail")} />
+        <TrustPoint title={t("trust.3.title")} detail={t("trust.3.detail")} />
+        <TrustPoint title={t("trust.4.title")} detail={t("trust.4.detail")} />
       </View>
 
       <LinearGradient
@@ -119,10 +121,10 @@ export default function HomepageSections({
         >
           <Text style={styles.eyebrow}>DESIGNED DIFFERENT</Text>
           <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, compact && styles.sectionTitleCompact]}>
-            Custom Clothing &amp; Apparel
+            {t("offer.title")}
           </Text>
           <Text style={styles.offerIntro}>
-            Choose a garment, placement, and color, then bring your design or start with an idea.
+            {t("offer.intro")}
           </Text>
           <View style={[styles.offerGrid, compact && styles.offerGridCompact]}>
             {offerItems.map((item) => (
@@ -154,11 +156,10 @@ export default function HomepageSections({
         >
           <Text style={styles.eyebrow}>MADE TO MAKE IT YOURS</Text>
           <Text accessibilityRole="header" aria-level={2} style={[styles.collectionTitle, compact && styles.sectionTitleCompact]}>
-            Professional Printing Services
+            {t("collection.title")}
           </Text>
           <Text style={styles.collectionDescription}>
-            Our DTF printing brings detailed, full-color designs to shirts,
-            hoodies, drinkware, and more. Request one piece or a larger run.
+            {t("collection.description")}
           </Text>
           <View style={[styles.collectionGrid, compact && styles.collectionGridCompact]}>
             {collections.map((item, index) => (
@@ -180,7 +181,7 @@ export default function HomepageSections({
             onPress={() => onNavigate("services")}
             style={styles.collectionButton}
           >
-            <Text style={styles.collectionButtonText}>Shop the Collection</Text>
+            <Text style={styles.collectionButtonText}>{t("collection.button")}</Text>
             <Text aria-hidden style={styles.collectionArrow}>
               -&gt;
             </Text>
@@ -198,11 +199,10 @@ export default function HomepageSections({
           <View style={styles.proofHeading}>
             <Text style={styles.eyebrow}>QUALITY YOU CAN FEEL</Text>
             <Text accessibilityRole="header" aria-level={2} style={[styles.proofTitle, compact && styles.proofTitleCompact]}>
-              Quality You Can See and Feel
+              {t("quality.title")}
             </Text>
             <Text style={styles.proofDescription}>
-              We focus on consistent prints and durable materials. Share your
-              design and requirements, and we&apos;ll follow up with a proof and timeline.
+              {t("quality.description")}
             </Text>
           </View>
           <View style={[styles.proofGrid, compact && styles.proofGridCompact]}>
@@ -231,13 +231,10 @@ export default function HomepageSections({
           <View style={styles.storyCopy}>
             <Text style={styles.eyebrow}>A BRAND BUILT TO INCLUDE</Text>
             <Text accessibilityRole="header" aria-level={2} style={[styles.storyTitle, compact && styles.storyTitleCompact]}>
-              We built the brand we couldn&apos;t find.
+              {t("story.title")}
             </Text>
             <Text style={styles.storyDescription}>
-              Presidential Xoticz started with a simple frustration: clothing
-              that didn&apos;t fit, prints that faded, and brands that didn&apos;t
-              feel like they were paying attention. We&apos;re building custom
-              apparel around quality, fit, and the freedom to feel like yourself.
+              {t("story.description")}
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -260,7 +257,7 @@ export default function HomepageSections({
         <View style={styles.faqInner}>
           <Text style={styles.eyebrow}>BEFORE YOU ORDER</Text>
           <Text accessibilityRole="header" aria-level={2} style={[styles.faqTitle, compact && styles.faqTitleCompact]}>
-            A few good questions.
+            {t("faq.title")}
           </Text>
           <View style={styles.faqList}>
             {questions.map((item, index) => {
@@ -305,11 +302,10 @@ export default function HomepageSections({
           <View style={styles.closingCopy}>
             <Text style={styles.eyebrow}>YOUR STYLE. YOUR STORY.</Text>
             <Text accessibilityRole="header" aria-level={2} style={[styles.closingTitle, compact && styles.closingTitleCompact]}>
-              Your Style Is Waiting.
+              {t("closing.title")}
             </Text>
             <Text style={styles.closingDescription}>
-              Browse custom apparel and printing options, or start a custom
-              order today — made for you and designed for everyday wear.
+              {t("closing.description")}
             </Text>
           </View>
           <Pressable
@@ -317,7 +313,7 @@ export default function HomepageSections({
             onPress={() => onNavigate("services")}
             style={styles.closingButton}
           >
-            <Text style={styles.closingButtonText}>Browse Services</Text>
+            <Text style={styles.closingButtonText}>{t("closing.button")}</Text>
             <Text aria-hidden style={styles.closingArrow}>
               -&gt;
             </Text>
@@ -327,7 +323,7 @@ export default function HomepageSections({
             onPress={() => onNavigate("order")}
             style={styles.closingOrderLink}
           >
-            <Text style={styles.closingOrderText}>Have a design in mind? Start a custom order.</Text>
+            <Text style={styles.closingOrderText}>{t("closing.orderLink")}</Text>
           </Pressable>
         </View>
       </LinearGradient>

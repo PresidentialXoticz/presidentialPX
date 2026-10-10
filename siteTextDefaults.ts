@@ -1,0 +1,33 @@
+// Fallback website text. Keep in sync with backend/src/site-content.ts (a backend test checks this).
+export const siteTextDefaults = {
+  "hero.eyebrow": "SACRAMENTO, CA · EST. 2026",
+  "hero.title": "Custom Clothing & Printing, Made for You.",
+  "hero.description": "Premium streetwear designed to fit every body, every story, and every budget — without compromising on quality.",
+  "hero.primaryButton": "Explore Services",
+  "hero.secondaryButton": "Design Your Own",
+  "hero.footnote": "LIVE LUXURIOUS",
+  "trust.1.title": "Made to Order",
+  "trust.1.detail": "Custom designs, your way",
+  "trust.2.title": "Built for Wear",
+  "trust.2.detail": "Prints made to last",
+  "trust.3.title": "Made for Everyone",
+  "trust.3.detail": "Inclusive fit guidance",
+  "trust.4.title": "One or One Hundred",
+  "trust.4.detail": "Personal or bulk orders",
+  "offer.title": "Custom Clothing & Apparel",
+  "offer.intro": "Choose a garment, placement, and color, then bring your design or start with an idea.",
+  "collection.title": "Professional Printing Services",
+  "collection.description": "Our DTF printing brings detailed, full-color designs to shirts, hoodies, drinkware, and more. Request one piece or a larger run.",
+  "collection.button": "Shop the Collection",
+  "quality.title": "Quality You Can See and Feel",
+  "quality.description": "We focus on consistent prints and durable materials. Share your design and requirements, and we'll follow up with a proof and timeline.",
+  "story.title": "We built the brand we couldn't find.",
+  "story.description": "Presidential Xoticz started with a simple frustration: clothing that didn't fit, prints that faded, and brands that didn't feel like they were paying attention. We're building custom apparel around quality, fit, and the freedom to feel like yourself.",
+  "faq.title": "A few good questions.",
+  "closing.title": "Your Style Is Waiting.",
+  "closing.description": "Browse custom apparel and printing options, or start a custom order today — made for you and designed for everyday wear.",
+  "closing.button": "Browse Services",
+  "closing.orderLink": "Have a design in mind? Start a custom order.",
+} as const;
+
+export type SiteTextKey = keyof typeof siteTextDefaults;
