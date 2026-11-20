@@ -11,6 +11,7 @@ import { createInboundQueue, createQueueConnection, inboundQueueName } from "./q
 import { startMicrosoft365InboxPolling } from "./microsoft-graph.js";
 import { startGmailInboxPolling } from "./gmail-inbox.js";
 import { getImmediateFinancialAttention } from "./email-attention.js";
+import { classifyEmail, shouldDraftEmail, type EmailClassification } from "./email-classification.js";
 
 const config = getConfig();
 const database = createDatabase(config);
@@ -89,13 +90,51 @@ const worker = new Worker(
       inboundId = existing.rows[0]?.id;
     }
     if (!inboundId) throw new Error("Inbound email was neither inserted nor found");
-    const financialReason = getImmediateFinancialAttention(email);
+    let classification = await database.pool.query<{ category: EmailClassification["category"] | "unclassified"; reason: string }>(
+      "SELECT category, reason FROM email_classifications WHERE inbound_email_id = $1",
+      [inboundId],
+    );
+    if (!classification.rows[0]) {
+      const result = await classifyEmail({ client: anthropic, model: config.ANTHROPIC_MODEL, email });
+      await database.pool.query(
+        `INSERT INTO email_classifications (inbound_email_id, category, reason)
+         VALUES ($1, $2, $3) ON CONFLICT (inbound_email_id) DO NOTHING`,
+        [inboundId, result.category, result.reason],
+      );
+      classification = await database.pool.query<{ category: EmailClassification["category"] | "unclassified"; reason: string }>(
+        "SELECT category, reason FROM email_classifications WHERE inbound_email_id = $1",
+        [inboundId],
+      );
+    }
+    const classified = classification.rows[0];
+    if (!classified) throw new Error("Inbound email classification is missing");
+    if (!shouldDraftEmail(classified.category)) {
+      await writeAuditEvent(database.pool, {
+        eventType: "email.received",
+        entityType: "inbound_email",
+        entityId: inboundId,
+        metadata: { source: email.id.startsWith("gmail:") ? "gmail_poll" : email.id.startsWith("ms365:") ? "microsoft_graph_poll" : "email_webhook" },
+      });
+      logger.info({ inboundId, category: classified.category }, "Inbound email retained for review without drafting");
+      return;
+    }
+    const financialReason = classified.category === "financial"
+      ? classified.reason
+      : getImmediateFinancialAttention(email);
     if (financialReason) {
       await queueInboundOwnerAlert({
         inboundId,
         inbound: email,
         category: "financial_proposition",
         reason: financialReason,
+      });
+    }
+    if (classified.category === "owner_attention") {
+      await queueInboundOwnerAlert({
+        inboundId,
+        inbound: email,
+        category: "other_owner_decision",
+        reason: classified.reason,
       });
     }
     if (!inserted.rows[0]) {

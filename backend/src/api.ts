@@ -16,6 +16,7 @@ import { createMailer } from "./mailer.js";
 import { startOwnerEmailAlertPolling } from "./owner-alerts.js";
 import { createInboundQueue, createQueueConnection } from "./queue.js";
 import { inboundEmailSchema, verifyWebhookSignature } from "./inbound-email.js";
+import { emailCategories } from "./email-classification.js";
 import {
   adaptMailgunInboundJson,
   adaptPostmarkInbound,
@@ -813,6 +814,92 @@ const requireAdmin = (request: Request, response: Response, next: NextFunction) 
   }
   next();
 };
+
+app.get(
+  "/admin/customer-activity",
+  adminLimiter,
+  requireAdmin,
+  async (request, response, next) => {
+    const params = z.object({
+      search: z.string().trim().max(200).default(""),
+      kind: z.enum(["all", "email", "inquiry"]).default("all"),
+      category: z.enum(["all", "unclassified", ...emailCategories]).default("all"),
+      offset: z.coerce.number().int().min(0).max(1000000).default(0),
+    }).safeParse(request.query);
+    if (!params.success) {
+      response.status(400).json({ error: "Invalid customer activity filters" });
+      return;
+    }
+    const { search, kind, category, offset } = params.data;
+    try {
+      const result = await database.pool.query(
+        `WITH activity AS (
+           SELECT 'email'::text AS kind, i.id::text AS id, i.received_at,
+                  i.sender_email AS customer_email, i.subject AS title,
+                  COALESCE(c.corrected_category, c.category, 'unclassified') AS category,
+                  jsonb_build_object('body', i.body_text, 'recipient', i.recipient_email,
+                    'classificationReason', c.reason, 'correctedAt', c.corrected_at,
+                    'draftStatus', d.status) AS details,
+                  concat_ws(' ', i.sender_email, i.subject, i.body_text) AS search_text
+           FROM inbound_emails i
+           LEFT JOIN email_classifications c ON c.inbound_email_id = i.id
+           LEFT JOIN email_reply_drafts d ON d.inbound_email_id = i.id
+           UNION ALL
+           SELECT 'inquiry', i.id::text, i.received_at, i.customer_email,
+                  i.customer_name || ' - ' || i.order_type, 'website_inquiry',
+                  jsonb_build_object('name', i.customer_name, 'phone', i.phone,
+                    'orderType', i.order_type, 'garment', i.garment, 'quantity', i.quantity,
+                    'color', i.color, 'sizeDetails', i.size_details, 'notes', i.notes,
+                    'rush', i.rush_order, 'designFile', i.design_file_name,
+                    'alertStatus', COALESCE(a.status, 'not_configured')),
+                  concat_ws(' ', i.customer_name, i.customer_email, i.phone, i.order_type, i.garment, i.notes)
+           FROM order_inquiries i
+           LEFT JOIN owner_email_alerts a ON a.inquiry_id = i.id
+         )
+         SELECT kind, id, received_at, customer_email, title, category, details
+         FROM activity
+         WHERE ($1 = 'all' OR kind = $1)
+           AND ($2 = 'all' OR category = $2)
+           AND ($3 = '' OR position(lower($3) in lower(search_text)) > 0)
+         ORDER BY received_at DESC, kind, id DESC
+         LIMIT 51 OFFSET $4`,
+        [kind, category, search, offset],
+      );
+      response.json({ items: result.rows.slice(0, 50), hasMore: result.rows.length > 50 });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/admin/email/:id/classification",
+  adminLimiter,
+  requireAdmin,
+  express.json({ limit: "2kb" }),
+  async (request, response, next) => {
+    const id = request.params.id;
+    const body = z.object({ category: z.enum(emailCategories) }).strict().safeParse(request.body);
+    if (typeof id !== "string" || !/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n || !body.success) {
+      response.status(400).json({ error: "Invalid classification correction" });
+      return;
+    }
+    try {
+      const result = await database.pool.query(
+        `UPDATE email_classifications SET corrected_category = $2, corrected_at = now()
+         WHERE inbound_email_id = $1 RETURNING inbound_email_id`,
+        [id, body.data.category],
+      );
+      if (!result.rowCount) {
+        response.status(404).json({ error: "Email classification not found" });
+        return;
+      }
+      response.json({ status: "updated" });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 app.get(
   "/admin/order-inquiries",

@@ -28,6 +28,13 @@ services:
       timeout: 3s
       retries: 10
 
+  s3:
+    image: adobe/s3mock:latest
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: px-order-inquiries
+    ports:
+      - "127.0.0.1:9090:9090"
+
 volumes:
   postgres-data:
   redis-data:
