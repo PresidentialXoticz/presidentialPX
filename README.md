@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Presidential Xoticz
 
 Presidential Xoticz is a responsive brand and services website for a Sacramento-based custom apparel and printing business. It introduces the brand, describes its services, answers common ordering questions, and lets visitors send a custom-order request with a design file.
@@ -411,12 +410,8 @@ Backend commands (run from `backend/`): `npm.cmd ci`, `npm.cmd run build`, `npm.
 | `backend/` | Separately deployed inbound-email API, queue worker, migration, and local PostgreSQL/Redis setup. |
 | `Brandy Glass.png` | Brand emblem shown in the home page hero. |
 | `New York Skyline.png` | Image asset included in the project; it is not currently referenced by the app source. |
-=======
-# presidentialPX
-web-site full stack.
->>>>>>> 29228473e99fc3926a6049c15aeffb5c1581de47
 
 ## Owner website editor
 
-Open https://www.presidentialxoticz.com/#admin and enter the API's ADMIN_API_TOKEN as the access key. The owner can type a plain-language request (interpreted by Claude through the backend, which only allows the fixed text fields in ackend/src/site-content.ts) or edit fields directly; every change is previewed, audited, and can be undone. Overrides are stored in site_content_overrides (migration  06). Keep siteTextDefaults.ts in sync with the backend registry; a backend test enforces it.
+Open https://www.presidentialxoticz.com/#admin and enter the API's ADMIN_API_TOKEN as the access key. The owner can type a plain-language request (interpreted by Claude through the backend, which only allows the fixed text fields in backend/src/site-content.ts) or edit fields directly; every change is previewed, audited, and can be undone. Overrides are stored in site_content_overrides (migration 006). Keep siteTextDefaults.ts in sync with the backend registry; a backend test enforces it.
 
