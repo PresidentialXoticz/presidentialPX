@@ -1,8 +1,10 @@
 import { Picker } from "@react-native-picker/picker";
 import * as DocumentPicker from "expo-document-picker";
 import { LinearGradient } from "expo-linear-gradient";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { trackWebsiteEvent } from "./webAnalytics";
 import {
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -74,6 +76,7 @@ export default function OrderPage({
   compact: boolean;
   backendUrl: string;
 }) {
+  const formStarted = useRef(false);
   const [fields, setFields] = useState(emptyFields);
   const [designFile, setDesignFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [fileMessage, setFileMessage] = useState("");
@@ -84,12 +87,25 @@ export default function OrderPage({
   const configuredBackendUrl = normalizeBackendUrl(backendUrl);
   const isConfigured = Boolean(configuredBackendUrl);
 
+  const trackFormStart = () => {
+    if (formStarted.current) return;
+    formStarted.current = true;
+    trackWebsiteEvent({
+      backendUrl: configuredBackendUrl,
+      eventType: "form_start",
+      page: "order",
+      action: "form",
+    });
+  };
+
   const updateField = <Key extends keyof OrderFields>(key: Key, value: OrderFields[Key]) => {
+    trackFormStart();
     setFields((current) => ({ ...current, [key]: value }));
     setSubmissionMessage("");
   };
 
   const chooseDesign = async () => {
+    trackFormStart();
     setFileMessage("");
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -241,8 +257,15 @@ export default function OrderPage({
       if (response.status !== 201 || confirmed.status !== "received" || typeof confirmed.id !== "string") {
         throw new Error("request_not_confirmed");
       }
+      trackWebsiteEvent({
+        backendUrl: configuredBackendUrl,
+        eventType: "inquiry_submit",
+        page: "order",
+        action: "form",
+      });
       setFields(emptyFields);
       setDesignFile(null);
+      formStarted.current = false;
       setFileMessage("");
       setSubmissionMessage("Your request has been sent. We typically respond within 1–2 business days.");
     } catch (error) {
@@ -445,6 +468,13 @@ export default function OrderPage({
               Do not include payment details, passwords, government IDs, or other sensitive personal
               information.
             </Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => Linking.openURL(`${configuredBackendUrl}/privacy`)}
+              style={styles.privacyLink}
+            >
+              <Text style={styles.privacyLinkText}>Read the full privacy policy</Text>
+            </Pressable>
           </View>
 
           <Pressable
