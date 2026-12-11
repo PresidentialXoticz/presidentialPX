@@ -6,6 +6,7 @@ import CreedPage from "./CreedPage";
 import AdminPage from "./AdminPage";
 import { SiteTextProvider, useSiteImages, useSiteText } from "./SiteText";
 import HomepageSections, { type HomepageSectionRefs } from "./HomepageSections";
+import { readAnalyticsConsent, trackWebsiteEvent, writeAnalyticsConsent, type AnalyticsAction } from "./webAnalytics";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentRef } from "react";
 import {
@@ -55,6 +56,7 @@ export default function App() {
 }
 
 function Storefront() {
+  const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
   const t = useSiteText();
   const { hero: heroImage, urlFor: siteImageUrl } = useSiteImages();
   const safeArea = useRef<ComponentRef<typeof SafeAreaView>>(null);
@@ -63,8 +65,11 @@ function Storefront() {
   const scrollOffset = useRef(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activePage, setActivePage] = useState<"home" | "services" | "about" | "creed" | "order">("home");
+  const [analyticsConsent, setAnalyticsConsent] = useState<"accepted" | "declined" | "unknown">("unknown");
+  const [privacyChoicesOpen, setPrivacyChoicesOpen] = useState(false);
   const { width } = useWindowDimensions();
   const compact = width < 760;
+  const analyticsAvailable = typeof window !== "undefined" && Boolean(backendUrl);
   const emblemSize = Math.min(440, Math.max(250, width * 0.39));
   const visibleNavigation = activePage === "home"
     ? navigationItems
@@ -90,7 +95,35 @@ function Storefront() {
     description.content = descriptionText;
   }, [activePage]);
 
-  const navigateTo = (section: SectionName) => {
+  useEffect(() => {
+    setAnalyticsConsent(readAnalyticsConsent());
+  }, []);
+
+  useEffect(() => {
+    trackWebsiteEvent({
+      backendUrl,
+      eventType: "page_view",
+      page: activePage,
+    });
+  }, [activePage, analyticsConsent, backendUrl]);
+
+  const saveAnalyticsChoice = (consent: "accepted" | "declined") => {
+    writeAnalyticsConsent(consent);
+    setAnalyticsConsent(consent);
+    setPrivacyChoicesOpen(false);
+  };
+
+  const navigateTo = (
+    section: SectionName,
+    eventType: "navigation" | "cta_click" = "cta_click",
+    action: AnalyticsAction = section,
+  ) => {
+    trackWebsiteEvent({
+      backendUrl,
+      eventType,
+      page: activePage,
+      action,
+    });
     const target = section === "benefits" || section === "collection" || section === "closing"
       ? sectionRefs.current[section]
       : undefined;
@@ -126,7 +159,7 @@ function Storefront() {
       <Pressable
         accessibilityRole="button"
         key={item.section}
-        onPress={() => navigateTo(item.section)}
+        onPress={() => navigateTo(item.section, "navigation")}
         style={styles.navButton}
       >
         <Text style={styles.navText}>{item.label}</Text>
@@ -152,7 +185,7 @@ function Storefront() {
             <Pressable
               accessibilityLabel="Presidential Xoticz home"
               accessibilityRole="button"
-              onPress={() => navigateTo("top")}
+              onPress={() => navigateTo("top", "navigation")}
               style={styles.wordmark}
             >
               <View style={styles.monogram}>
@@ -216,7 +249,7 @@ function Storefront() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => navigateTo("order")}
+                  onPress={() => navigateTo("order", "cta_click", "hero_order")}
                   style={styles.secondaryButton}
                 >
                   <Text style={styles.secondaryButtonText}>{t("hero.secondaryButton")}</Text>
@@ -257,7 +290,7 @@ function Storefront() {
         ) : activePage === "services" ? (
           <ServicesPage
             compact={compact}
-            onStartCustomOrder={() => navigateTo("order")}
+            onStartCustomOrder={() => navigateTo("order", "cta_click", "services_order")}
           />
         ) : activePage === "about" ? (
           <AboutPage compact={compact} onExploreCollection={() => navigateTo("services")} />
@@ -276,9 +309,40 @@ function Storefront() {
           <View style={styles.footerInner}>
             <Text style={styles.footerBrand}>PRESIDENTIAL XOTICZ, LLC</Text>
             <Text style={styles.footerNote}>SACRAMENTO, CA · EST. 2026</Text>
+            <View style={styles.footerLinks}>
+              <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${backendUrl.replace(/\/+$/, "")}/privacy`)}>
+                <Text style={styles.footerLink}>Privacy policy</Text>
+              </Pressable>
+              {analyticsAvailable ? (
+                <Pressable accessibilityRole="button" onPress={() => setPrivacyChoicesOpen(true)}>
+                  <Text style={styles.footerLink}>Privacy choices</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
         </LinearGradient>
       </ScrollView>
+      {analyticsAvailable && (privacyChoicesOpen || analyticsConsent === "unknown") ? (
+        <View accessibilityRole="summary" style={styles.analyticsPrompt}>
+          <Text style={styles.analyticsPromptTitle}>Your privacy choices</Text>
+          <Text style={styles.analyticsPromptText}>
+            Optional analytics help us understand which pages and order actions are useful. If you accept, we collect anonymous,
+            temporary session activity and a referring domain. We do not collect form contents, contact details, uploaded files,
+            full URLs, or IP addresses in analytics records. Events are deleted after 90 days. You can decline or change your choice later.
+          </Text>
+          <View style={styles.analyticsPromptActions}>
+            <Pressable accessibilityRole="button" onPress={() => saveAnalyticsChoice("accepted")} style={styles.analyticsAccept}>
+              <Text style={styles.analyticsAcceptText}>Accept analytics</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => saveAnalyticsChoice("declined")} style={styles.analyticsDecline}>
+              <Text style={styles.analyticsDeclineText}>Decline</Text>
+            </Pressable>
+            <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`${backendUrl.replace(/\/+$/, "")}/privacy`)}>
+              <Text style={styles.analyticsPolicyLink}>Privacy policy</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -575,10 +639,41 @@ const styles = StyleSheet.create({
   footerInner: {
     alignSelf: "center",
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
     justifyContent: "space-between",
     maxWidth: 1080,
     width: "100%",
   },
   footerBrand: { color: "#e8e3d6", fontSize: 9, letterSpacing: 1.5 },
   footerNote: { color: "#9b9d90", fontSize: 9, letterSpacing: 1.1 },
+  footerLinks: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 16 },
+  footerLink: { color: "#d5b56e", fontSize: 11, textDecorationLine: "underline" },
+  analyticsPrompt: {
+    backgroundColor: "#fff",
+    borderColor: "#c8a45c",
+    borderRadius: 12,
+    borderWidth: 1,
+    bottom: 12,
+    elevation: 8,
+    gap: 10,
+    left: 12,
+    maxWidth: 720,
+    padding: 18,
+    position: "absolute",
+    right: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    zIndex: 10,
+  },
+  analyticsPromptTitle: { color: "#111b21", fontSize: 18, fontWeight: "700" },
+  analyticsPromptText: { color: "#33414a", fontSize: 13, lineHeight: 19 },
+  analyticsPromptActions: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  analyticsAccept: { backgroundColor: "#173a37", borderRadius: 7, paddingHorizontal: 14, paddingVertical: 10 },
+  analyticsAcceptText: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  analyticsDecline: { borderColor: "#173a37", borderRadius: 7, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 9 },
+  analyticsDeclineText: { color: "#173a37", fontSize: 13, fontWeight: "700" },
+  analyticsPolicyLink: { color: "#173a37", fontSize: 13, textDecorationLine: "underline" },
 });

@@ -26,6 +26,7 @@ import {
 } from "./providers.js";
 import { createSquarePaymentLink, parseSquarePaymentEvent, verifySquareWebhookSignature } from "./square.js";
 import { orderInquirySchema, validateDesignUpload } from "./order-inquiry.js";
+import { websiteAnalyticsEventSchema, websiteAnalyticsRetentionDays } from "./web-analytics.js";
 import {
   addSiteImage,
   cleanAltText,
@@ -135,6 +136,12 @@ const adminLimiter = rateLimit({
 const orderInquiryLimiter = rateLimit({
   windowMs: 60 * 60_000,
   limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const websiteAnalyticsLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
   standardHeaders: "draft-8",
   legacyHeaders: false,
 });
@@ -814,6 +821,121 @@ const requireAdmin = (request: Request, response: Response, next: NextFunction) 
   }
   next();
 };
+
+app.post(
+  "/public/analytics/events",
+  websiteAnalyticsLimiter,
+  express.json({ limit: "1kb" }),
+  async (request, response, next) => {
+    const event = websiteAnalyticsEventSchema.safeParse(request.body);
+    if (!event.success) {
+      response.status(400).json({ error: "Invalid website analytics event" });
+      return;
+    }
+    try {
+      await database.pool.query(
+        `INSERT INTO website_analytics_events
+           (event_id, session_id, event_type, page, action, referrer_host)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (event_id) DO NOTHING`,
+        [
+          event.data.eventId,
+          event.data.sessionId,
+          event.data.eventType,
+          event.data.page,
+          event.data.action ?? null,
+          event.data.referrerHost ?? null,
+        ],
+      );
+      response.status(202).json({ status: "accepted" });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.get(
+  "/admin/website-analytics",
+  adminLimiter,
+  requireAdmin,
+  async (request, response, next) => {
+    const params = z.object({ days: z.coerce.number().int().refine((value) => [7, 30, 90].includes(value)).default(30) })
+      .safeParse(request.query);
+    if (!params.success) {
+      response.status(400).json({ error: "Choose an analytics period of 7, 30, or 90 days" });
+      return;
+    }
+    try {
+      const { days } = params.data;
+      const [summary, daily, pages, actions, sources] = await Promise.all([
+        database.pool.query(
+          `SELECT count(DISTINCT session_id)::int AS sessions,
+                  count(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+                  count(DISTINCT session_id) FILTER (WHERE event_type = 'form_start')::int AS form_starts,
+                  count(DISTINCT session_id) FILTER (WHERE event_type = 'inquiry_submit')::int AS inquiries_submitted
+           FROM website_analytics_events
+           WHERE occurred_at >= now() - ($1::int * interval '1 day')`,
+          [days],
+        ),
+        database.pool.query(
+          `SELECT to_char(date_trunc('day', occurred_at), 'YYYY-MM-DD') AS day,
+                  count(DISTINCT session_id)::int AS sessions,
+                  count(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+                  count(*) FILTER (WHERE event_type = 'inquiry_submit')::int AS inquiries_submitted
+           FROM website_analytics_events
+           WHERE occurred_at >= now() - ($1::int * interval '1 day')
+           GROUP BY date_trunc('day', occurred_at)
+           ORDER BY date_trunc('day', occurred_at)`,
+          [days],
+        ),
+        database.pool.query(
+          `SELECT page,
+                  count(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+                  count(DISTINCT session_id)::int AS sessions
+           FROM website_analytics_events
+           WHERE occurred_at >= now() - ($1::int * interval '1 day')
+           GROUP BY page
+           ORDER BY page_views DESC, page`,
+          [days],
+        ),
+        database.pool.query(
+          `SELECT event_type, action, count(*)::int AS events,
+                  count(DISTINCT session_id)::int AS sessions
+           FROM website_analytics_events
+           WHERE occurred_at >= now() - ($1::int * interval '1 day')
+             AND event_type IN ('navigation', 'cta_click')
+           GROUP BY event_type, action
+           ORDER BY events DESC, event_type, action`,
+          [days],
+        ),
+        database.pool.query(
+          `SELECT COALESCE(referrer_host, 'Direct / unknown') AS source,
+                  count(DISTINCT session_id)::int AS sessions
+           FROM website_analytics_events
+           WHERE event_type = 'page_view'
+             AND occurred_at >= now() - ($1::int * interval '1 day')
+           GROUP BY referrer_host
+           ORDER BY sessions DESC, source
+           LIMIT 20`,
+          [days],
+        ),
+      ]);
+      const result = summary.rows[0] ?? { sessions: 0, page_views: 0, form_starts: 0, inquiries_submitted: 0 };
+      response.setHeader("Cache-Control", "no-store");
+      response.json({
+        days,
+        retentionDays: websiteAnalyticsRetentionDays,
+        summary: result,
+        daily: daily.rows,
+        pages: pages.rows,
+        actions: actions.rows,
+        sources: sources.rows,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 app.get(
   "/admin/customer-activity",
@@ -2010,8 +2132,24 @@ const server = app.listen(config.API_PORT, "0.0.0.0", () => {
   logger.info({ port: config.API_PORT }, "Webhook API listening");
 });
 
+const purgeExpiredWebsiteAnalytics = async () => {
+  try {
+    const result = await database.pool.query(
+      "DELETE FROM website_analytics_events WHERE occurred_at < now() - ($1::int * interval '1 day')",
+      [websiteAnalyticsRetentionDays],
+    );
+    if (result.rowCount) logger.info({ deletedEvents: result.rowCount }, "Expired website analytics events removed");
+  } catch (error) {
+    logger.error({ err: error }, "Could not remove expired website analytics events");
+  }
+};
+void purgeExpiredWebsiteAnalytics();
+const websiteAnalyticsRetentionTimer = setInterval(() => void purgeExpiredWebsiteAnalytics(), 24 * 60 * 60_000);
+websiteAnalyticsRetentionTimer.unref();
+
 const shutdown = async (signal: string) => {
   logger.info({ signal }, "Shutting down API");
+  clearInterval(websiteAnalyticsRetentionTimer);
   await new Promise<void>((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
   }).catch((error: unknown) => {

@@ -17,16 +17,17 @@ const home = page(
 const privacy = page(
   "Privacy Policy",
   `<h1>Privacy Policy</h1>
-<p>Last updated: October 2026</p>
-<p>Presidential Xoticz, LLC ("we") operates an internal email tool, "Presidential Xoticz Mail", that uses the Gmail API to send email from the business mailbox presidentialxoticz@gmail.com.</p>
-<h2>What access we request</h2>
-<p>The app requests only the <code>gmail.send</code> permission, which lets it send email on behalf of the business account. It cannot read, search, or delete any mail.</p>
-<h2>Information we handle</h2>
-<p>When a customer submits an order inquiry on our website, we store the name, email, phone number, order details, and uploaded design file they provide, and use them only to respond to the inquiry and fulfill the order. Emails sent through the app contain only that order-related content.</p>
-<h2>Sharing</h2>
-<p>We do not sell or share customer information with third parties, and we do not use Google user data for advertising. Our use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+<p>Last updated: November 20, 2026</p>
+<p>Presidential Xoticz, LLC ("we") operates the Presidential Xoticz website and related order and email tools.</p>
+<h2>Information you provide</h2>
+<p>When you submit an order inquiry, we process the name, email address, optional phone number, order details, notes, and design file you provide so we can respond to your request and fulfill an order. Do not include payment credentials, passwords, government identification, or unrelated sensitive information in a request or upload.</p>
+<h2>Optional website analytics</h2>
+<p>Optional first-party analytics run only if you choose “Accept analytics.” If accepted, we record page views, navigation and call-to-action selections, order-form starts, confirmed inquiry submissions, a temporary random browser-session identifier, and the referring website domain. Analytics event records do not contain your name, email address, phone number, form text, uploaded files, full page URLs, or IP address. Analytics events are automatically deleted after 90 days. You can decline or withdraw consent at any time using “Privacy choices” in the website footer. Declining analytics does not prevent you from using the website or submitting an order inquiry.</p>
+<h2>Email and service providers</h2>
+<p>If inbox processing is enabled, we access business email messages to classify and prepare reply drafts for human review; replies are not sent automatically. When AI drafting is enabled, the incoming sender, subject, and message text are sent to Anthropic to prepare a draft. We may use hosting, database, private file-storage, email-delivery, AI, and payment providers to operate the services. Payment processing is handled by Square only when the owner creates a payment request. We do not sell personal information or use it for targeted advertising.</p>
+<p>For business email integrations, Google API data is used only for the enabled email functions and handled in accordance with the Google API Services User Data Policy, including its Limited Use requirements. Gmail inbox access, when enabled, is read-only; sending replies requires a separate explicit human action.</p>
 <h2>Retention and deletion</h2>
-<p>Customer inquiries are kept as long as needed to handle the order and for business records. To request deletion, email presidentialxoticz@gmail.com.</p>
+<p>Website analytics events are kept for no more than 90 days. Customer inquiries and uploaded design files are retained as needed to handle requests, fulfill orders, and maintain business records. To ask a question or request access or deletion, email presidentialxoticz@gmail.com.</p>
 <h2>Contact</h2>
 <p>Presidential Xoticz, LLC, Sacramento, California - presidentialxoticz@gmail.com</p>`,
 );

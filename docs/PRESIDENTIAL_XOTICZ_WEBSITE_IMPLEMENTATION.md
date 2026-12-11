@@ -8,6 +8,14 @@ It describes intended website behavior. It does not claim that invoice generatio
 
 The website is a marketing and order-inquiry site, not a checkout store. Customers submit a request for follow-up; they do not pay online or receive an automatically approved quote. The existing order form posts an inquiry to the backend. Preserve this distinction until payment and quote workflows are deliberately implemented.
 
+## Owner website analytics
+
+The site now offers optional, first-party analytics. The visitor must accept the privacy prompt before any analytics event is sent; decline and withdrawal are available from the footer's **Privacy choices** control. The owner dashboard is available at `/#admin`, under **Website analytics**, using the existing `ADMIN_API_TOKEN`.
+
+The analytics allowlist measures page views, navigation and call-to-action selections, order-form starts, confirmed inquiry submissions, browser-tab sessions, and the referring domain. It does not record names, email addresses, phone numbers, form content, uploads, full URLs, or IP addresses in analytics event rows. The browser session identifier is temporary and stored in `sessionStorage`; events are deleted after 90 days. The dashboard summarizes periods of 7, 30, or 90 days.
+
+Production setup requires the website origin in `API_CORS_ALLOWED_ORIGINS`, a working `EXPO_PUBLIC_BACKEND_URL`, and database migration `009_website_analytics.sql`. The public website must be reachable over HTTPS for the consent and event flow to work as intended. Confirm that the public privacy page accurately identifies the actual hosting, storage, email, and AI providers before launch.
+
 ## Brand and content requirements
 
 - Business name: **Presidential Xoticz, LLC**

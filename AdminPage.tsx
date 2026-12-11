@@ -2,6 +2,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import type { SiteImage } from "./SiteText";
 import CustomerDashboard from "./CustomerDashboard";
+import WebsiteAnalyticsDashboard from "./WebsiteAnalyticsDashboard";
 
 type Field = { key: string; group: string; label: string; maxLength: number; value: string };
 type Proposal = {
@@ -36,7 +37,7 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"edit" | "preview">("edit");
-  const [section, setSection] = useState<"website" | "customers">("website");
+  const [section, setSection] = useState<"website" | "customers" | "analytics">("website");
   const [frameKey, setFrameKey] = useState(0);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const siteUrl = typeof window === "undefined" ? "/" : `${window.location.origin}/`;
@@ -384,8 +385,13 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
         <Pressable accessibilityRole="button" onPress={() => setSection("customers")} style={section === "customers" ? styles.button : styles.secondary}>
           <Text style={section === "customers" ? styles.buttonText : styles.secondaryText}>Customer activity</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setSection("analytics")} style={section === "analytics" ? styles.button : styles.secondary}>
+          <Text style={section === "analytics" ? styles.buttonText : styles.secondaryText}>Website analytics</Text>
+        </Pressable>
       </View>
-      {section === "customers" ? <CustomerDashboard request={request} /> : wide ? (
+      {section === "customers" ? <CustomerDashboard request={request} /> : section === "analytics" ? (
+        <WebsiteAnalyticsDashboard request={request} />
+      ) : wide ? (
         <View style={styles.split}>
           <View style={styles.leftPane}>{controls}</View>
           {previewPane}
