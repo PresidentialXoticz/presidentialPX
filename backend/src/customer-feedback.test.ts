@@ -35,6 +35,8 @@ test("rejects missing or invalid required answers", () => {
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, fit: "Perfect" }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, improve: "" }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "" }).success, false);
+  assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "555-0100" }).success, false);
+  assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "+1 (916) 555-0100" }).success, true);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, email: "not-an-email" }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, extra: "unexpected" }).success, false);
 });

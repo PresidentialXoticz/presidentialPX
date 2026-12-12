@@ -1,5 +1,5 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
+import { colors, fonts, goldGradient, loadBrandFonts, radius, type } from "./theme";
 
 const products = ["T-shirt", "Hoodie", "Sweatsuit set", "Sweatpants", "Drinkware", "Other"] as const;
 const fitOptions = ["Runs small", "True to size", "Runs large"] as const;
@@ -86,7 +87,10 @@ const validate = (fields: FeedbackFields): FieldErrors => {
   if (!fields.shopAgain) errors.shopAgain = "Choose one.";
   if (fields.name.trim().length < 2) errors.name = "Enter your name.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim())) errors.email = "Enter a valid email address.";
-  if (!/^[+()\d .-]{7,25}$/.test(fields.phone.trim())) errors.phone = "Enter a valid phone number.";
+  const phoneDigits = fields.phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if (!/^[+()\d .-]{10,25}$/.test(fields.phone.trim()) || phoneDigits.length !== 10) {
+    errors.phone = "Enter a 10-digit phone number.";
+  }
   return errors;
 };
 
@@ -105,6 +109,8 @@ export default function FeedbackPage({
   const [honeypot, setHoneypot] = useState("");
   const configuredBackendUrl = normalizeBackendUrl(backendUrl);
   const isConfigured = Boolean(configuredBackendUrl);
+
+  useEffect(loadBrandFonts, []);
 
   const updateField = <Key extends keyof FeedbackFields>(key: Key, value: FeedbackFields[Key]) => {
     setFields((current) => ({ ...current, [key]: value }));
@@ -179,14 +185,10 @@ export default function FeedbackPage({
 
   return (
     <>
-      <LinearGradient
-        colors={["#10171f", "#1c3438", "#253449"]}
-        end={{ x: 1, y: 1 }}
-        start={{ x: 0, y: 0 }}
-        style={styles.intro}
-      >
+      <View style={styles.intro}>
         <View style={styles.contentWidth}>
-          <Text style={styles.eyebrow}>CUSTOMER FEEDBACK</Text>
+          <Text style={[styles.wordmark, compact && styles.wordmarkCompact]}>PRESIDENTIAL XOTICZ</Text>
+          <Text style={styles.tagline}>Live Luxurious</Text>
           <Text
             accessibilityRole="header"
             aria-level={1}
@@ -198,18 +200,13 @@ export default function FeedbackPage({
             Your honest feedback shapes every piece we make. It takes about two minutes.
           </Text>
         </View>
-      </LinearGradient>
+      </View>
 
-      <LinearGradient
-        colors={["#f4f1e9", "#e6eee9"]}
-        end={{ x: 1, y: 1 }}
-        start={{ x: 0, y: 0 }}
-        style={styles.formSection}
-      >
-        <View style={styles.formCard}>
+      <View style={styles.formSection}>
+        <View style={[styles.formCard, compact && styles.formCardCompact]}>
           {submitted ? (
             <View accessibilityRole="alert" style={styles.thankYou}>
-              <Text style={styles.thankYouTitle}>Thank you.</Text>
+              <Text accessibilityRole="header" aria-level={2} style={styles.thankYouTitle}>Thank you.</Text>
               <Text style={styles.thankYouText}>
                 Your feedback helps us create better pieces for you.
               </Text>
@@ -387,9 +384,16 @@ export default function FeedbackPage({
                 onPress={submitFeedback}
                 style={[styles.submitButton, (!isConfigured || isSubmitting) && styles.submitDisabled]}
               >
-                <Text style={styles.submitText}>
-                  {isSubmitting ? "Sending Feedback..." : "Send My Feedback"}
-                </Text>
+                <LinearGradient
+                  colors={goldGradient}
+                  end={{ x: 0, y: 1 }}
+                  start={{ x: 0, y: 0 }}
+                  style={styles.submitFill}
+                >
+                  <Text style={styles.submitText}>
+                    {isSubmitting ? "Sending your feedback…" : "Send my feedback"}
+                  </Text>
+                </LinearGradient>
               </Pressable>
 
               {submissionMessage ? (
@@ -400,7 +404,7 @@ export default function FeedbackPage({
             </>
           )}
         </View>
-      </LinearGradient>
+      </View>
     </>
   );
 }
@@ -445,7 +449,7 @@ function FormField({
         {...inputProps}
         accessibilityLabel={`${label} required`}
         multiline={multiline}
-        placeholderTextColor="#8a867d"
+        placeholderTextColor={colors.mute}
         style={[styles.input, multiline && styles.textarea, error ? styles.inputError : null]}
       />
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -532,131 +536,185 @@ function CheckRow({
 }
 
 const styles = StyleSheet.create({
-  intro: { paddingHorizontal: 26, paddingVertical: 68 },
-  contentWidth: { alignSelf: "center", maxWidth: 720, width: "100%" },
-  eyebrow: { color: "#d5b56e", fontSize: 10, letterSpacing: 2.2, marginBottom: 14 },
-  title: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 44, lineHeight: 53 },
-  titleCompact: { fontSize: 34, lineHeight: 42 },
-  introText: { color: "#c2c8bc", fontSize: 15, lineHeight: 25, marginTop: 12, maxWidth: 600 },
-  formSection: { alignItems: "center", paddingHorizontal: 18, paddingVertical: 48 },
+  intro: {
+    backgroundColor: colors.onyx,
+    paddingBottom: 96,
+    paddingHorizontal: 24,
+    paddingTop: 56,
+  },
+  contentWidth: { alignItems: "center", alignSelf: "center", maxWidth: 720, width: "100%" },
+  wordmark: {
+    color: colors.gold,
+    fontFamily: fonts.heading,
+    fontSize: 26,
+    fontWeight: "700",
+    letterSpacing: 2,
+    textAlign: "center",
+  },
+  wordmarkCompact: { fontSize: 20, letterSpacing: 1.2 },
+  tagline: {
+    color: colors.gold,
+    fontFamily: fonts.body,
+    fontSize: 16,
+    fontStyle: "italic",
+    fontWeight: "500",
+    marginBottom: 26,
+    marginTop: 6,
+  },
+  title: {
+    color: colors.ivory,
+    fontFamily: fonts.heading,
+    fontSize: type.title,
+    fontWeight: "700",
+    lineHeight: 52,
+    textAlign: "center",
+  },
+  titleCompact: { fontSize: type.titleCompact, lineHeight: 40 },
+  introText: {
+    color: colors.ivoryMuted,
+    fontFamily: fonts.body,
+    fontSize: type.body,
+    lineHeight: 27,
+    marginTop: 12,
+    maxWidth: 560,
+    textAlign: "center",
+  },
+  formSection: {
+    alignItems: "center",
+    backgroundColor: colors.onyx,
+    paddingBottom: 64,
+    paddingHorizontal: 16,
+  },
   formCard: {
-    backgroundColor: "#f9f7f1",
-    borderRadius: 8,
-    maxWidth: 720,
-    padding: 30,
+    backgroundColor: colors.onyxRaised,
+    borderColor: colors.line,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    marginTop: -64,
+    maxWidth: 820,
+    padding: 32,
     width: "100%",
   },
+  formCardCompact: { padding: 20 },
   configNotice: {
-    backgroundColor: "#f1e5d1",
-    borderLeftColor: "#b0904f",
+    backgroundColor: colors.field,
+    borderLeftColor: colors.gold,
     borderLeftWidth: 3,
     marginBottom: 22,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  configNoticeTitle: { color: "#332c20", fontSize: 14, fontWeight: "600" },
-  configNoticeText: { color: "#514a3e", fontSize: 13, lineHeight: 20, marginTop: 3 },
+  configNoticeTitle: { color: colors.ivory, fontFamily: fonts.body, fontSize: type.body, fontWeight: "600" },
+  configNoticeText: { color: colors.mute, fontFamily: fonts.body, fontSize: type.small, lineHeight: 21, marginTop: 3 },
   sectionTitle: {
-    borderBottomColor: "#dad5c9",
+    borderBottomColor: colors.line,
     borderBottomWidth: 1,
-    color: "#8c6519",
-    fontFamily: "Georgia",
-    fontSize: 20,
-    marginBottom: 14,
-    marginTop: 10,
-    paddingBottom: 6,
+    color: colors.gold,
+    fontFamily: fonts.heading,
+    fontSize: type.section,
+    fontWeight: "700",
+    marginBottom: 16,
+    marginTop: 14,
+    paddingBottom: 8,
   },
-  formRow: { flexDirection: "row", gap: 16 },
+  formRow: { flexDirection: "row", gap: 14 },
   formRowCompact: { flexDirection: "column", gap: 0 },
-  formGroup: { flex: 1, marginBottom: 16, minWidth: 0 },
-  label: { color: "#292a2d", fontSize: 14, fontWeight: "600", marginBottom: 6 },
-  required: { color: "#6e1e2b" },
-  hint: { color: "#77736c", fontSize: 12, marginBottom: 6 },
-  hintInline: { color: "#77736c", fontSize: 12, fontWeight: "400" },
+  formGroup: { flex: 1, marginBottom: 20, minWidth: 0 },
+  label: { color: colors.ivory, fontFamily: fonts.body, fontSize: type.label, fontWeight: "600", marginBottom: 8 },
+  required: { color: colors.gold },
+  hint: { color: colors.mute, fontFamily: fonts.body, fontSize: type.small, marginBottom: 8 },
+  hintInline: { color: colors.mute, fontFamily: fonts.body, fontSize: 15, fontWeight: "400" },
   input: {
-    backgroundColor: "#ffffff",
-    borderColor: "#dad5c9",
-    borderRadius: 8,
+    backgroundColor: colors.field,
+    borderColor: colors.line,
+    borderRadius: radius.field,
     borderWidth: 1,
-    color: "#1f2023",
-    fontSize: 15,
+    color: colors.ivory,
+    fontFamily: fonts.body,
+    fontSize: type.field,
     minHeight: 48,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 12,
     width: "100%",
   },
-  inputError: { borderColor: "#8a2634" },
-  textarea: { minHeight: 118, textAlignVertical: "top" },
+  inputError: { borderColor: colors.error },
+  textarea: { minHeight: 110, textAlignVertical: "top" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   chip: {
-    backgroundColor: "#ffffff",
-    borderColor: "#dad5c9",
-    borderRadius: 999,
+    backgroundColor: colors.field,
+    borderColor: colors.line,
+    borderRadius: radius.pill,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: 44,
     paddingHorizontal: 18,
   },
-  chipSelected: { backgroundColor: "#10171f", borderColor: "#b0904f" },
-  chipText: { color: "#292a2d", fontSize: 14 },
-  chipTextSelected: { color: "#d5b56e", fontWeight: "600" },
+  chipSelected: { backgroundColor: colors.gold, borderColor: colors.gold },
+  chipText: { color: colors.ivory, fontFamily: fonts.body, fontSize: 16 },
+  chipTextSelected: { color: colors.onyx, fontWeight: "600" },
   starsRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap" },
   starButton: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
-  star: { color: "#cfc9ba", fontSize: 34, lineHeight: 40 },
-  starActive: { color: "#b0904f" },
-  starLabel: { color: "#77736c", fontSize: 13, marginLeft: 8 },
-  checkRow: { alignItems: "flex-start", flexDirection: "row", gap: 12, marginBottom: 12, minHeight: 44 },
+  star: { color: colors.line, fontSize: 38, lineHeight: 44 },
+  starActive: { color: colors.gold },
+  starLabel: { color: colors.mute, fontFamily: fonts.body, fontSize: 15, marginLeft: 10 },
+  checkRow: { alignItems: "flex-start", flexDirection: "row", gap: 12, marginTop: 4, marginBottom: 12, minHeight: 44 },
   checkBox: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#b0904f",
+    backgroundColor: colors.field,
+    borderColor: colors.gold,
     borderRadius: 4,
     borderWidth: 1,
     height: 24,
     justifyContent: "center",
-    marginTop: 1,
+    marginTop: 2,
     width: 24,
   },
-  checkBoxChecked: { backgroundColor: "#10171f" },
-  checkMark: { color: "#d5b56e", fontSize: 15, fontWeight: "700" },
-  checkLabel: { color: "#303136", flex: 1, fontSize: 14, lineHeight: 22 },
-  optional: { color: "#77736c", fontSize: 12 },
-  errorText: { color: "#8a2634", fontSize: 12, marginTop: 6 },
+  checkBoxChecked: { backgroundColor: colors.gold },
+  checkMark: { color: colors.onyx, fontSize: 15, fontWeight: "700" },
+  checkLabel: { color: colors.ivory, flex: 1, fontFamily: fonts.body, fontSize: type.body, lineHeight: 26 },
+  optional: { color: colors.mute, fontFamily: fonts.body, fontSize: 15 },
+  errorText: { color: colors.error, fontFamily: fonts.body, fontSize: type.small, marginTop: 6 },
   honeypot: { height: 0, left: -10000, opacity: 0, pointerEvents: "none", position: "absolute", width: 1 },
-  privacyNotice: {
-    backgroundColor: "#f1eee6",
-    borderLeftColor: "#b0904f",
-    borderLeftWidth: 3,
-    marginTop: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  privacyNote: { color: "#6f6b64", fontSize: 12, lineHeight: 18 },
-  submitButton: {
-    alignItems: "center",
-    backgroundColor: "#6e1e2b",
-    borderRadius: 8,
-    justifyContent: "center",
-    marginTop: 16,
-    minHeight: 54,
-    paddingHorizontal: 16,
-  },
+  privacyNotice: { marginBottom: 6, marginTop: 10 },
+  privacyNote: { color: colors.mute, fontFamily: fonts.body, fontSize: type.small, lineHeight: 22 },
+  submitButton: { alignSelf: "flex-start", borderRadius: radius.pill, marginTop: 16, overflow: "hidden" },
+  submitFill: { alignItems: "center", justifyContent: "center", minHeight: 52, paddingHorizontal: 34 },
   submitDisabled: { opacity: 0.5 },
-  submitText: { color: "#f9f7f1", fontSize: 15, fontWeight: "600", textAlign: "center" },
-  statusText: { color: "#8a2634", fontSize: 13, lineHeight: 20, marginTop: 14, textAlign: "center" },
-  thankYou: { alignItems: "center", paddingVertical: 24 },
-  thankYouTitle: { color: "#8c6519", fontFamily: "Georgia", fontSize: 40, lineHeight: 48 },
-  thankYouText: { color: "#292a2d", fontSize: 16, lineHeight: 24, marginTop: 10, textAlign: "center" },
-  thankYouSignature: { color: "#8c6519", fontSize: 15, fontStyle: "italic", marginTop: 8 },
+  submitText: {
+    color: colors.onyx,
+    fontFamily: fonts.heading,
+    fontSize: 17,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    textAlign: "center",
+  },
+  statusText: { color: colors.error, fontFamily: fonts.body, fontSize: 15, lineHeight: 22, marginTop: 14 },
+  thankYou: { alignItems: "center", paddingVertical: 28 },
+  thankYouTitle: {
+    color: colors.gold,
+    fontFamily: fonts.heading,
+    fontSize: 40,
+    fontWeight: "700",
+    lineHeight: 46,
+  },
+  thankYouText: {
+    color: colors.ivory,
+    fontFamily: fonts.body,
+    fontSize: type.body,
+    lineHeight: 26,
+    marginTop: 12,
+    textAlign: "center",
+  },
+  thankYouSignature: { color: colors.gold, fontFamily: fonts.body, fontSize: type.body, fontStyle: "italic", marginTop: 8 },
   secondaryButton: {
     alignItems: "center",
-    borderColor: "#b0904f",
-    borderRadius: 8,
+    borderColor: colors.gold,
+    borderRadius: radius.pill,
     borderWidth: 1,
     justifyContent: "center",
-    marginTop: 24,
+    marginTop: 26,
     minHeight: 48,
-    paddingHorizontal: 20,
+    paddingHorizontal: 26,
   },
-  secondaryButtonText: { color: "#332c20", fontSize: 14, fontWeight: "600" },
+  secondaryButtonText: { color: colors.gold, fontFamily: fonts.body, fontSize: 16, fontWeight: "600" },
 });

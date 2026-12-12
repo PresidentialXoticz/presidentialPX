@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    name: Website typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:web
+        env:
+          EXPO_PUBLIC_BACKEND_URL: https://api.example.com
+
+  backend:
+    name: Backend typecheck, tests and migrations
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: px
+          POSTGRES_PASSWORD: px
+          POSTGRES_DB: px_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U px" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://px:px@localhost:5432/px_ci
+      REDIS_URL: redis://localhost:6379
+      PGPASSWORD: px
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Apply all migrations (twice, to prove re-runs are safe)
+        run: npm run db:migrate && npm run db:migrate
+      - name: Smoke-test the feedback tables
+        run: |
+          psql -h localhost -U px -d px_ci -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO customer_feedback (id, order_number, products, overall_rating, quality_rating,
+            fit, love_most, improve, shop_again, customer_name, customer_email, phone)
+          VALUES ('00000000-0000-4000-8000-000000000001', 'PX-2026-0001', ARRAY['Hoodie'], 5, 4,
+            'True to size', 'Print', 'Speed', 'Yes', 'CI Test', 'ci@example.com', '9165550100');
+          INSERT INTO owner_email_alerts (id, feedback_id, recipient_email, subject, body_text)
+          VALUES ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001',
+            'info@example.com', 'CI', 'CI');
+          DO $$
+          BEGIN
+            BEGIN
+              INSERT INTO owner_email_alerts (id, recipient_email, subject, body_text)
+              VALUES ('00000000-0000-4000-8000-000000000003', 'info@example.com', 'CI', 'no source');
+              RAISE EXCEPTION 'one-source check did not block an alert with no source';
+            EXCEPTION WHEN check_violation THEN NULL;
+            END;
+          END $$;
+          SQL

@@ -12,6 +12,9 @@ export const feedbackProducts = [
 export const feedbackFitOptions = ["Runs small", "True to size", "Runs large"] as const;
 export const feedbackShopAgainOptions = ["Yes", "Maybe", "No"] as const;
 
+// Accepts US numbers typed with or without a leading 1 and any spacing or punctuation.
+export const tenDigitPhone = (value: string) => value.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "").length === 10;
+
 const rating = z.coerce.number().int().min(1).max(5);
 
 export const customerFeedbackSchema = z.object({
@@ -30,7 +33,10 @@ export const customerFeedbackSchema = z.object({
   shopAgain: z.enum(feedbackShopAgainOptions),
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
-  phone: z.string().trim().max(25).regex(/^[+()\d .-]{7,25}$/, "Enter a valid phone number"),
+  phone: z.string().trim().max(25).refine(
+    (value) => /^[+()\d .-]{10,25}$/.test(value) && tenDigitPhone(value),
+    "Enter a 10-digit phone number",
+  ),
   earlyAccess: z.boolean().default(false),
   sharePermission: z.boolean().default(false),
 }).strict().superRefine((value, context) => {
