@@ -411,6 +411,14 @@ Backend commands (run from `backend/`): `npm.cmd ci`, `npm.cmd run build`, `npm.
 | `Brandy Glass.png` | Brand emblem shown in the home page hero. |
 | `New York Skyline.png` | Image asset included in the project; it is not currently referenced by the app source. |
 
+## Customer feedback form
+
+The site has a **Feedback** page (menu, footer link, or `https://www.presidentialxoticz.com/#feedback`, which is handy for a QR code on thank-you cards). It asks for the order number, items purchased, overall and quality ratings (1–5), fit, what the customer loves, what to improve, whether they would shop again, and their name, email, and phone, plus two optional checkboxes (early-access emails, permission to share comments with first name only).
+
+The page posts JSON to `POST /public/feedback` (rate limited to 10 per hour per connection, with a hidden honeypot field). The backend validates every answer, stores it in the `customer_feedback` table (migration `009_customer_feedback.sql`), and, when owner alerts are configured, queues an owner alert email with the full response through the same retrying outbox used for order inquiries. `GET /admin/feedback` (admin bearer token) lists the newest 100 responses with their alert status.
+
+To receive the alert emails, set `OWNER_ALERT_EMAIL=info@presidentialxoticz.com` in the backend service and make sure outbound email (Gmail API or SMTP) is configured and enabled. Run `npm.cmd run db:migrate` in `backend/` after deploying so the new table exists.
+
 ## Owner website editor
 
 Open https://www.presidentialxoticz.com/#admin and enter the API's ADMIN_API_TOKEN as the access key. The owner can type a plain-language request (interpreted by Claude through the backend, which only allows the fixed text fields in backend/src/site-content.ts) or edit fields directly; every change is previewed, audited, and can be undone. Overrides are stored in site_content_overrides (migration 006). Keep siteTextDefaults.ts in sync with the backend registry; a backend test enforces it.

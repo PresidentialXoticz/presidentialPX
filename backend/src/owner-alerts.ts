@@ -10,7 +10,7 @@ type DesignAttachmentLoader = (
 
 type OwnerAlert = {
   id: string;
-  entity_type: "order_inquiry" | "inbound_email";
+  entity_type: "order_inquiry" | "inbound_email" | "customer_feedback";
   entity_id: string;
   recipient_email: string;
   subject: string;
@@ -46,8 +46,10 @@ export const processOwnerEmailAlerts = async (
      WHERE alerts.id = candidates.id
      RETURNING alerts.id,
                CASE WHEN alerts.inquiry_id IS NOT NULL THEN 'order_inquiry'
+                    WHEN alerts.feedback_id IS NOT NULL THEN 'customer_feedback'
                     ELSE 'inbound_email' END AS entity_type,
-               COALESCE(alerts.inquiry_id::text, alerts.inbound_email_id::text) AS entity_id,
+               COALESCE(alerts.inquiry_id::text, alerts.feedback_id::text,
+                        alerts.inbound_email_id::text) AS entity_id,
                alerts.recipient_email, alerts.subject, alerts.body_text, alerts.attempts,
                inquiry.design_object_key, inquiry.design_file_name`,
     [batchSize],
