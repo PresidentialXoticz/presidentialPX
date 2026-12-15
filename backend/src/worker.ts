@@ -10,7 +10,7 @@ import { inboundEmailSchema } from "./inbound-email.js";
 import { createInboundQueue, createQueueConnection, inboundQueueName } from "./queue.js";
 import { startMicrosoft365InboxPolling } from "./microsoft-graph.js";
 import { startGmailInboxPolling } from "./gmail-inbox.js";
-import { getImmediateFinancialAttention } from "./email-attention.js";
+import { getImmediateFinancialAttention, isAlwaysAlertSender, isQuietAlertSender } from "./email-attention.js";
 import { classifyEmail, shouldDraftEmail, type EmailClassification } from "./email-classification.js";
 
 const config = getConfig();
@@ -34,6 +34,10 @@ const queueInboundOwnerAlert = async ({
   reason: string;
 }) => {
   if (!config.OWNER_ALERT_EMAIL) return;
+  if (isQuietAlertSender(inbound.from)) {
+    logger.info({ inboundId, category }, "Skipped owner attention alert for a quiet sender");
+    return;
+  }
   const excerpt = inbound.text.slice(0, 1200);
   await database.pool.query(
     `INSERT INTO owner_email_alerts
@@ -135,6 +139,13 @@ const worker = new Worker(
         inbound: email,
         category: "other_owner_decision",
         reason: classified.reason,
+      });
+    } else if (!financialReason && isAlwaysAlertSender(email.from)) {
+      await queueInboundOwnerAlert({
+        inboundId,
+        inbound: email,
+        category: "known_business_sender",
+        reason: "Message from a business sender that always needs owner review.",
       });
     }
     if (!inserted.rows[0]) {

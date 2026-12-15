@@ -6,6 +6,7 @@ import type { AppConfig } from "./config.js";
 import type { InboundEmail } from "./inbound-email.js";
 import { inboundEmailSchema } from "./inbound-email.js";
 import { logger } from "./logger.js";
+import { isBulkMail } from "./email-attention.js";
 
 const gmailOrigin = "https://gmail.googleapis.com";
 const gmailApi = `${gmailOrigin}/gmail/v1`;
@@ -208,6 +209,7 @@ export const startGmailInboxPolling = ({
       let nextPageToken: string | undefined;
       let queued = 0;
       let inspected = 0;
+      let skipped = 0;
 
       do {
         const listUrl = new URL(`${gmailApi}/users/me/messages`);
@@ -243,6 +245,18 @@ export const startGmailInboxPolling = ({
           if (!message.labelIds?.includes("INBOX")) continue;
           const email = toGmailInboundEmail(message, config.GMAIL_INBOX_ADDRESS);
           if (!email) continue;
+          if (isBulkMail({
+            from: email.from,
+            labelIds: message.labelIds,
+            headers: {
+              "List-Unsubscribe": headerValue(message, "List-Unsubscribe"),
+              "List-Id": headerValue(message, "List-Id"),
+              Precedence: headerValue(message, "Precedence"),
+            },
+          })) {
+            skipped += 1;
+            continue;
+          }
           await queue.add("gmail-inbound", email, {
             jobId: email.id.replace(":", "_"),
           });
@@ -261,6 +275,7 @@ export const startGmailInboxPolling = ({
         mailbox: config.GMAIL_INBOX_ADDRESS,
         inspected,
         queued,
+        skipped,
       }, "Gmail inbox sync completed");
     } catch (error) {
       logger.error({ err: error, mailbox: config.GMAIL_INBOX_ADDRESS }, "Gmail inbox sync failed");
