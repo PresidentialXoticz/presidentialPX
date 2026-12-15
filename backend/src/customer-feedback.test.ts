@@ -33,12 +33,24 @@ test("rejects missing or invalid required answers", () => {
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, overallRating: 6 }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, qualityRating: 0 }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, fit: "Perfect" }).success, false);
-  assert.equal(customerFeedbackSchema.safeParse({ ...valid, improve: "" }).success, false);
-  assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "" }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "555-0100" }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "+1 (916) 555-0100" }).success, true);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, email: "not-an-email" }).success, false);
   assert.equal(customerFeedbackSchema.safeParse({ ...valid, extra: "unexpected" }).success, false);
+});
+
+test("treats phone and improvement notes as optional", () => {
+  const { phone: _phone, improve: _improve, ...minimal } = valid;
+  const result = customerFeedbackSchema.safeParse(minimal);
+  assert.equal(result.success, true);
+  if (result.success) {
+    assert.equal(result.data.phone, "");
+    assert.equal(result.data.improve, "");
+    const alert = formatFeedbackAlert("feedback-456", result.data);
+    assert.match(alert.text, /Phone: Not provided/);
+    assert.match(alert.text, /What we could improve:\n\(left blank\)/);
+  }
+  assert.equal(customerFeedbackSchema.safeParse({ ...valid, phone: "", improve: "" }).success, true);
 });
 
 test("requires a description when Other is chosen", () => {

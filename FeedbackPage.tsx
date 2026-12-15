@@ -1,6 +1,7 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -9,6 +10,8 @@ import {
   type TextInputProps,
 } from "react-native";
 import { colors, fonts, goldGradient, loadBrandFonts, radius, type } from "./theme";
+
+const pLeafLogo = require("./p-leaf-gold.png");
 
 const products = ["T-shirt", "Hoodie", "Sweatsuit set", "Sweatpants", "Drinkware", "Other"] as const;
 const fitOptions = ["Runs small", "True to size", "Runs large"] as const;
@@ -83,12 +86,12 @@ const validate = (fields: FeedbackFields): FieldErrors => {
   if (!fields.qualityRating) errors.qualityRating = "Choose a rating from 1 to 5 stars.";
   if (!fields.fit) errors.fit = "Choose one.";
   if (fields.loveMost.trim().length < 2) errors.loveMost = "Tell us what you love.";
-  if (fields.improve.trim().length < 2) errors.improve = "Tell us one thing we could do better.";
   if (!fields.shopAgain) errors.shopAgain = "Choose one.";
   if (fields.name.trim().length < 2) errors.name = "Enter your name.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email.trim())) errors.email = "Enter a valid email address.";
-  const phoneDigits = fields.phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-  if (!/^[+()\d .-]{10,25}$/.test(fields.phone.trim()) || phoneDigits.length !== 10) {
+  const phone = fields.phone.trim();
+  const phoneDigits = phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if (phone && (!/^[+()\d .-]{10,25}$/.test(phone) || phoneDigits.length !== 10)) {
     errors.phone = "Enter a 10-digit phone number.";
   }
   return errors;
@@ -187,6 +190,13 @@ export default function FeedbackPage({
     <>
       <View style={styles.intro}>
         <View style={styles.contentWidth}>
+          <Image
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            resizeMode="contain"
+            source={pLeafLogo}
+            style={[styles.logo, compact && styles.logoCompact]}
+          />
           <Text style={[styles.wordmark, compact && styles.wordmarkCompact]}>PRESIDENTIAL XOTICZ</Text>
           <Text style={styles.tagline}>Live Luxurious</Text>
           <Text
@@ -197,7 +207,7 @@ export default function FeedbackPage({
             How did we do?
           </Text>
           <Text style={styles.introText}>
-            Your honest feedback shapes every piece we make. It takes about two minutes.
+            Two minutes of honest feedback shapes every piece we make.
           </Text>
         </View>
       </View>
@@ -304,6 +314,7 @@ export default function FeedbackPage({
               <FormField
                 error={errors.improve}
                 label="What could we improve?"
+                optional
                 maxLength={2000}
                 multiline
                 onChangeText={(value) => updateField("improve", value)}
@@ -346,6 +357,7 @@ export default function FeedbackPage({
                   error={errors.phone}
                   keyboardType="phone-pad"
                   label="Phone"
+                  optional
                   maxLength={25}
                   onChangeText={(value) => updateField("phone", value)}
                   value={fields.phone}
@@ -437,17 +449,19 @@ function FormField({
   hint,
   error,
   multiline = false,
+  optional = false,
   ...inputProps
-}: TextInputProps & { label: string; hint?: string; error?: string }) {
+}: TextInputProps & { label: string; hint?: string; error?: string; optional?: boolean }) {
   return (
     <View style={styles.formGroup}>
       <Text style={styles.label}>
-        {label} <Text style={styles.required}>*</Text>
+        {label}{" "}
+        {optional ? <Text style={styles.hintInline}> Optional</Text> : <Text style={styles.required}>*</Text>}
       </Text>
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       <TextInput
         {...inputProps}
-        accessibilityLabel={`${label} required`}
+        accessibilityLabel={optional ? `${label} optional` : `${label} required`}
         multiline={multiline}
         placeholderTextColor={colors.mute}
         style={[styles.input, multiline && styles.textarea, error ? styles.inputError : null]}
@@ -543,6 +557,8 @@ const styles = StyleSheet.create({
     paddingTop: 56,
   },
   contentWidth: { alignItems: "center", alignSelf: "center", maxWidth: 720, width: "100%" },
+  logo: { height: 92, marginBottom: 14, width: 74 },
+  logoCompact: { height: 72, marginBottom: 12, width: 58 },
   wordmark: {
     color: colors.gold,
     fontFamily: fonts.heading,

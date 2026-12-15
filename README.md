@@ -413,7 +413,7 @@ Backend commands (run from `backend/`): `npm.cmd ci`, `npm.cmd run build`, `npm.
 
 ## Customer feedback form
 
-The site has a **Feedback** page (menu, footer link, or `https://www.presidentialxoticz.com/#feedback`, which is handy for a QR code on thank-you cards). It asks for the order number, items purchased, overall and quality ratings (1–5), fit, what the customer loves, what to improve, whether they would shop again, and their name, email, and phone, plus two optional checkboxes (early-access emails, permission to share comments with first name only).
+The site has a **Feedback** page (menu, footer link, or `https://www.presidentialxoticz.com/#feedback`, which is handy for a QR code on thank-you cards). It asks for the order number, items purchased, overall and quality ratings (1–5), fit, what the customer loves, whether they would shop again, and their name and email. What to improve and phone number are optional, as are two checkboxes (early-access emails, permission to share comments with first name only).
 
 The page posts JSON to `POST /public/feedback` (rate limited to 10 per hour per connection, with a hidden honeypot field). The backend validates every answer, stores it in the `customer_feedback` table (migration `009_customer_feedback.sql`), and, when owner alerts are configured, queues an owner alert email with the full response through the same retrying outbox used for order inquiries. `GET /admin/feedback` (admin bearer token) lists the newest 100 responses with their alert status.
 

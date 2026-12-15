@@ -7,11 +7,11 @@ CREATE TABLE IF NOT EXISTS customer_feedback (
   quality_rating SMALLINT NOT NULL CHECK (quality_rating BETWEEN 1 AND 5),
   fit TEXT NOT NULL CHECK (fit IN ('Runs small', 'True to size', 'Runs large')),
   love_most TEXT NOT NULL,
-  improve TEXT NOT NULL,
+  improve TEXT NOT NULL DEFAULT '',
   shop_again TEXT NOT NULL CHECK (shop_again IN ('Yes', 'Maybe', 'No')),
   customer_name TEXT NOT NULL,
   customer_email TEXT NOT NULL,
-  phone TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
   early_access BOOLEAN NOT NULL DEFAULT FALSE,
   share_permission BOOLEAN NOT NULL DEFAULT FALSE,
   received_at TIMESTAMPTZ NOT NULL DEFAULT now()
