@@ -337,6 +337,7 @@ export default function FeedbackPage({
               <View style={[styles.formRow, compact && styles.formRowCompact]}>
                 <FormField
                   autoComplete="name"
+                  rowItem={!compact}
                   error={errors.name}
                   label="Name"
                   maxLength={100}
@@ -345,6 +346,7 @@ export default function FeedbackPage({
                 />
                 <FormField
                   autoComplete="email"
+                  rowItem={!compact}
                   error={errors.email}
                   keyboardType="email-address"
                   label="Email"
@@ -354,6 +356,7 @@ export default function FeedbackPage({
                 />
                 <FormField
                   autoComplete="tel"
+                  rowItem={!compact}
                   error={errors.phone}
                   keyboardType="phone-pad"
                   label="Phone"
@@ -436,8 +439,8 @@ function Question({
     <View style={styles.formGroup}>
       <Text style={styles.label}>
         {label} <Text style={styles.required}>*</Text>
-        {hint ? <Text style={styles.hintInline}>  {hint}</Text> : null}
       </Text>
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {children}
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
@@ -450,10 +453,11 @@ function FormField({
   error,
   multiline = false,
   optional = false,
+  rowItem = false,
   ...inputProps
-}: TextInputProps & { label: string; hint?: string; error?: string; optional?: boolean }) {
+}: TextInputProps & { label: string; hint?: string; error?: string; optional?: boolean; rowItem?: boolean }) {
   return (
-    <View style={styles.formGroup}>
+    <View style={[styles.formGroup, rowItem && styles.formRowItem]}>
       <Text style={styles.label}>
         {label}{" "}
         {optional ? <Text style={styles.hintInline}> Optional</Text> : <Text style={styles.required}>*</Text>}
@@ -635,7 +639,9 @@ const styles = StyleSheet.create({
   },
   formRow: { flexDirection: "row", gap: 14 },
   formRowCompact: { flexDirection: "column", gap: 0 },
-  formGroup: { flex: 1, marginBottom: 20, minWidth: 0 },
+  // Each question takes its natural height. Only side-by-side fields share a row's width.
+  formGroup: { marginBottom: 20 },
+  formRowItem: { flex: 1, minWidth: 0 },
   label: { color: colors.ivory, fontFamily: fonts.body, fontSize: type.label, fontWeight: "600", marginBottom: 8 },
   required: { color: colors.gold },
   hint: { color: colors.mute, fontFamily: fonts.body, fontSize: type.small, marginBottom: 8 },
