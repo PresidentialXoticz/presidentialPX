@@ -26,6 +26,7 @@ import {
 } from "./providers.js";
 import { createSquarePaymentLink, parseSquarePaymentEvent, verifySquareWebhookSignature } from "./square.js";
 import { orderInquirySchema, validateDesignUpload } from "./order-inquiry.js";
+import { customerFeedbackSchema, formatFeedbackAlert } from "./customer-feedback.js";
 import {
   addSiteImage,
   cleanAltText,
@@ -133,6 +134,12 @@ const adminLimiter = rateLimit({
   legacyHeaders: false,
 });
 const orderInquiryLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+const feedbackLimiter = rateLimit({
   windowMs: 60 * 60_000,
   limit: 10,
   standardHeaders: "draft-8",
@@ -901,6 +908,120 @@ app.post(
   },
 );
 
+app.post(
+  "/public/feedback",
+  feedbackLimiter,
+  express.json({ limit: "16kb" }),
+  async (request: Request, response: Response, next: NextFunction) => {
+    const body = typeof request.body === "object" && request.body !== null
+      ? request.body as Record<string, unknown>
+      : {};
+    if (typeof body.website === "string" && body.website.trim()) {
+      response.status(202).json({ status: "received" });
+      return;
+    }
+    const { website: _honeypot, ...answers } = body;
+    const fields = customerFeedbackSchema.safeParse(answers);
+    if (!fields.success) {
+      response.status(400).json({
+        error: "Check your answers and try again",
+        fields: fields.error.issues.map(({ path, message }) => ({ field: path[0], message })),
+      });
+      return;
+    }
+
+    const feedbackId = randomUUID();
+    const feedback = fields.data;
+    const alert = formatFeedbackAlert(feedbackId, feedback);
+    let client: PoolClient;
+    try {
+      client = await database.pool.connect();
+    } catch (error) {
+      next(error);
+      return;
+    }
+    let transactionOpen = false;
+    try {
+      await client.query("BEGIN");
+      transactionOpen = true;
+      await client.query(
+        `INSERT INTO customer_feedback
+           (id, order_number, products, other_product, overall_rating, quality_rating,
+            fit, love_most, improve, shop_again, customer_name, customer_email, phone,
+            early_access, share_permission)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          feedbackId,
+          feedback.orderNumber,
+          feedback.products,
+          feedback.otherProduct,
+          feedback.overallRating,
+          feedback.qualityRating,
+          feedback.fit,
+          feedback.loveMost,
+          feedback.improve,
+          feedback.shopAgain,
+          feedback.name,
+          feedback.email,
+          feedback.phone,
+          feedback.earlyAccess,
+          feedback.sharePermission,
+        ],
+      );
+      await client.query(
+        `INSERT INTO audit_log (event_type, entity_type, entity_id, metadata)
+         VALUES ('feedback.received', 'customer_feedback', $1, $2::jsonb)
+         ON CONFLICT (event_type, entity_type, entity_id) DO NOTHING`,
+        [feedbackId, JSON.stringify({
+          orderNumber: feedback.orderNumber,
+          overallRating: feedback.overallRating,
+          qualityRating: feedback.qualityRating,
+        })],
+      );
+      if (mailer.ownerAlertEmail) {
+        await client.query(
+          `INSERT INTO owner_email_alerts
+             (id, feedback_id, recipient_email, subject, body_text)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [randomUUID(), feedbackId, mailer.ownerAlertEmail, alert.subject, alert.text],
+        );
+      }
+      await client.query("COMMIT");
+      transactionOpen = false;
+      response.status(201).json({ id: feedbackId, status: "received" });
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
+      next(error);
+    } finally {
+      client.release();
+    }
+  },
+);
+
+app.get(
+  "/admin/feedback",
+  adminLimiter,
+  requireAdmin,
+  async (_request, response, next) => {
+    try {
+      const result = await database.pool.query(
+        `SELECT feedback.id, order_number, products, other_product, overall_rating,
+                quality_rating, fit, love_most, improve, shop_again, customer_name,
+                customer_email, phone, early_access, share_permission, received_at,
+                COALESCE(alert.status, 'not_configured') AS owner_email_status,
+                COALESCE(alert.attempts, 0) AS owner_email_attempts
+         FROM customer_feedback AS feedback
+         LEFT JOIN owner_email_alerts AS alert ON alert.feedback_id = feedback.id
+         ORDER BY feedback.received_at DESC
+         LIMIT 100`,
+      );
+      response.json({ feedback: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 app.get(
   "/admin/order-inquiries",
   adminLimiter,
@@ -1000,8 +1121,9 @@ app.get(
       const result = await database.pool.query(
         `SELECT id,
                 CASE WHEN inquiry_id IS NOT NULL THEN 'order_inquiry'
+                     WHEN feedback_id IS NOT NULL THEN 'customer_feedback'
                      ELSE 'inbound_email' END AS entity_type,
-                COALESCE(inquiry_id::text, inbound_email_id::text) AS entity_id,
+                COALESCE(inquiry_id::text, feedback_id::text, inbound_email_id::text) AS entity_id,
                 status, attempts, last_error, created_at, updated_at, sent_at
          FROM owner_email_alerts
          ORDER BY created_at DESC

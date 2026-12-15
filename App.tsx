@@ -3,6 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import AboutPage from "./AboutPage";
 import OrderPage from "./OrderPage";
 import CreedPage from "./CreedPage";
+import FeedbackPage from "./FeedbackPage";
 import AdminPage from "./AdminPage";
 import { SiteTextProvider, useSiteImages, useSiteText } from "./SiteText";
 import HomepageSections, { type HomepageSectionRefs } from "./HomepageSections";
@@ -20,7 +21,7 @@ import {
   View,
 } from "react-native";
 
-type SectionName = "top" | "benefits" | "collection" | "closing" | "services" | "about" | "creed" | "order";
+type SectionName = "top" | "benefits" | "collection" | "closing" | "services" | "about" | "creed" | "order" | "feedback";
 
 const pageTitle = "Custom Clothing & Printing Services | Presidential Xoticz";
 const pageDescription =
@@ -33,6 +34,7 @@ const navigationItems: { label: string; section: SectionName }[] = [
   { label: "About", section: "about" },
   { label: "Customer Creed", section: "creed" },
   { label: "Order", section: "order" },
+  { label: "Feedback", section: "feedback" },
 ];
 
 export default function App() {
@@ -62,7 +64,9 @@ function Storefront() {
   const sectionRefs = useRef<HomepageSectionRefs>({});
   const scrollOffset = useRef(0);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activePage, setActivePage] = useState<"home" | "services" | "about" | "creed" | "order">("home");
+  const [activePage, setActivePage] = useState<"home" | "services" | "about" | "creed" | "order" | "feedback">(
+    () => (typeof window !== "undefined" && window.location.hash === "#feedback" ? "feedback" : "home"),
+  );
   const { width } = useWindowDimensions();
   const compact = width < 760;
   const emblemSize = Math.min(440, Math.max(250, width * 0.39));
@@ -75,10 +79,16 @@ function Storefront() {
   useEffect(() => {
     if (typeof document === "undefined") return;
 
-    const title = activePage === "creed" ? "Customer Creed | Presidential Xoticz" : pageTitle;
+    const title = activePage === "creed"
+      ? "Customer Creed | Presidential Xoticz"
+      : activePage === "feedback"
+        ? "Customer Feedback | Presidential Xoticz"
+        : pageTitle;
     const descriptionText = activePage === "creed"
       ? "The Presidential Xoticz customer creed: service, courtesy, follow-through, and continual improvement."
-      : pageDescription;
+      : activePage === "feedback"
+        ? "Tell Presidential Xoticz how we did: rate your purchase, the quality, and the fit."
+        : pageDescription;
 
     document.title = title;
     let description = document.head.querySelector<HTMLMetaElement>('meta[name="description"]');
@@ -103,6 +113,9 @@ function Storefront() {
       scrollView.current?.scrollTo({ y: 0, animated: false });
     } else if (section === "order") {
       setActivePage("order");
+      scrollView.current?.scrollTo({ y: 0, animated: false });
+    } else if (section === "feedback") {
+      setActivePage("feedback");
       scrollView.current?.scrollTo({ y: 0, animated: false });
     } else if (section === "about") {
       setActivePage("about");
@@ -263,6 +276,8 @@ function Storefront() {
           <AboutPage compact={compact} onExploreCollection={() => navigateTo("services")} />
         ) : activePage === "creed" ? (
           <CreedPage compact={compact} onStartOrder={() => navigateTo("order")} />
+        ) : activePage === "feedback" ? (
+          <FeedbackPage compact={compact} backendUrl={process.env.EXPO_PUBLIC_BACKEND_URL ?? ""} />
         ) : (
           <OrderPage compact={compact} backendUrl={process.env.EXPO_PUBLIC_BACKEND_URL ?? ""} />
         )}
@@ -276,6 +291,13 @@ function Storefront() {
           <View style={styles.footerInner}>
             <Text style={styles.footerBrand}>PRESIDENTIAL XOTICZ, LLC</Text>
             <Text style={styles.footerNote}>SACRAMENTO, CA · EST. 2026</Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => navigateTo("feedback")}
+              style={styles.footerLink}
+            >
+              <Text style={styles.footerLinkText}>Share your feedback</Text>
+            </Pressable>
           </View>
         </LinearGradient>
       </ScrollView>
@@ -581,4 +603,6 @@ const styles = StyleSheet.create({
   },
   footerBrand: { color: "#e8e3d6", fontSize: 9, letterSpacing: 1.5 },
   footerNote: { color: "#9b9d90", fontSize: 9, letterSpacing: 1.1 },
+  footerLink: { justifyContent: "center", minHeight: 44, paddingHorizontal: 8 },
+  footerLinkText: { color: "#d5b56e", fontSize: 12, textDecorationLine: "underline" },
 });
