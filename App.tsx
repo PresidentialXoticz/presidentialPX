@@ -23,7 +23,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { colors, fonts, radius } from "./theme";
 
 type SectionName = "top" | "benefits" | "collection" | "closing" | "services" | "about" | "creed" | "order" | "feedback";
 
