@@ -7,6 +7,8 @@ import FeedbackPage from "./FeedbackPage";
 import AdminPage from "./AdminPage";
 import { SiteTextProvider, useSiteImages, useSiteText } from "./SiteText";
 import HomepageSections, { type HomepageSectionRefs } from "./HomepageSections";
+import PrivacyChoicesPrompt from "./PrivacyChoicesPrompt";
+import { readAnalyticsConsent, trackWebsiteEvent, writeAnalyticsConsent, type AnalyticsAction } from "./webAnalytics";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentRef } from "react";
 import {
@@ -57,6 +59,7 @@ export default function App() {
 }
 
 function Storefront() {
+  const backendUrl = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
   const t = useSiteText();
   const { hero: heroImage, urlFor: siteImageUrl } = useSiteImages();
   const safeArea = useRef<ComponentRef<typeof SafeAreaView>>(null);
@@ -67,8 +70,11 @@ function Storefront() {
   const [activePage, setActivePage] = useState<"home" | "services" | "about" | "creed" | "order" | "feedback">(
     () => (typeof window !== "undefined" && window.location.hash === "#feedback" ? "feedback" : "home"),
   );
+  const [analyticsConsent, setAnalyticsConsent] = useState<"accepted" | "declined" | "unknown">("unknown");
+  const [privacyChoicesOpen, setPrivacyChoicesOpen] = useState(false);
   const { width } = useWindowDimensions();
   const compact = width < 760;
+  const analyticsAvailable = typeof window !== "undefined" && Boolean(backendUrl);
   const emblemSize = Math.min(440, Math.max(250, width * 0.39));
   const visibleNavigation = activePage === "home"
     ? navigationItems
@@ -100,7 +106,35 @@ function Storefront() {
     description.content = descriptionText;
   }, [activePage]);
 
-  const navigateTo = (section: SectionName) => {
+  useEffect(() => {
+    setAnalyticsConsent(readAnalyticsConsent());
+  }, []);
+
+  useEffect(() => {
+    trackWebsiteEvent({
+      backendUrl,
+      eventType: "page_view",
+      page: activePage,
+    });
+  }, [activePage, analyticsConsent, backendUrl]);
+
+  const saveAnalyticsChoice = (consent: "accepted" | "declined") => {
+    writeAnalyticsConsent(consent);
+    setAnalyticsConsent(consent);
+    setPrivacyChoicesOpen(false);
+  };
+
+  const navigateTo = (
+    section: SectionName,
+    eventType: "navigation" | "cta_click" = "cta_click",
+    action: AnalyticsAction = section,
+  ) => {
+    trackWebsiteEvent({
+      backendUrl,
+      eventType,
+      page: activePage,
+      action,
+    });
     const target = section === "benefits" || section === "collection" || section === "closing"
       ? sectionRefs.current[section]
       : undefined;
@@ -139,7 +173,7 @@ function Storefront() {
       <Pressable
         accessibilityRole="button"
         key={item.section}
-        onPress={() => navigateTo(item.section)}
+        onPress={() => navigateTo(item.section, "navigation")}
         style={styles.navButton}
       >
         <Text style={styles.navText}>{item.label}</Text>
@@ -165,7 +199,7 @@ function Storefront() {
             <Pressable
               accessibilityLabel="Presidential Xoticz home"
               accessibilityRole="button"
-              onPress={() => navigateTo("top")}
+              onPress={() => navigateTo("top", "navigation")}
               style={styles.wordmark}
             >
               <View style={styles.monogram}>
@@ -229,7 +263,7 @@ function Storefront() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => navigateTo("order")}
+                  onPress={() => navigateTo("order", "cta_click", "hero_order")}
                   style={styles.secondaryButton}
                 >
                   <Text style={styles.secondaryButtonText}>{t("hero.secondaryButton")}</Text>
@@ -270,7 +304,7 @@ function Storefront() {
         ) : activePage === "services" ? (
           <ServicesPage
             compact={compact}
-            onStartCustomOrder={() => navigateTo("order")}
+            onStartCustomOrder={() => navigateTo("order", "cta_click", "services_order")}
           />
         ) : activePage === "about" ? (
           <AboutPage compact={compact} onExploreCollection={() => navigateTo("services")} />
@@ -291,16 +325,41 @@ function Storefront() {
           <View style={styles.footerInner}>
             <Text style={styles.footerBrand}>PRESIDENTIAL XOTICZ, LLC</Text>
             <Text style={styles.footerNote}>SACRAMENTO, CA · EST. 2026</Text>
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => navigateTo("feedback")}
-              style={styles.footerLink}
-            >
-              <Text style={styles.footerLinkText}>Share your feedback</Text>
-            </Pressable>
+            <View style={styles.footerLinks}>
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => navigateTo("feedback")}
+                style={styles.footerLink}
+              >
+                <Text style={styles.footerLinkText}>Share your feedback</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => Linking.openURL(`${backendUrl.replace(/\/+$/, "")}/privacy`)}
+                style={styles.footerLink}
+              >
+                <Text style={styles.footerLinkText}>Privacy policy</Text>
+              </Pressable>
+              {analyticsAvailable ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setPrivacyChoicesOpen(true)}
+                  style={styles.footerLink}
+                >
+                  <Text style={styles.footerLinkText}>Privacy choices</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
         </LinearGradient>
       </ScrollView>
+      {analyticsAvailable && (privacyChoicesOpen || analyticsConsent === "unknown") ? (
+        <PrivacyChoicesPrompt
+          onAccept={() => saveAnalyticsChoice("accepted")}
+          onDecline={() => saveAnalyticsChoice("declined")}
+          onOpenPolicy={() => Linking.openURL(`${backendUrl.replace(/\/+$/, "")}/privacy`)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -597,12 +656,15 @@ const styles = StyleSheet.create({
   footerInner: {
     alignSelf: "center",
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
     justifyContent: "space-between",
     maxWidth: 1080,
     width: "100%",
   },
   footerBrand: { color: "#e8e3d6", fontSize: 9, letterSpacing: 1.5 },
   footerNote: { color: "#9b9d90", fontSize: 9, letterSpacing: 1.1 },
+  footerLinks: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
   footerLink: { justifyContent: "center", minHeight: 44, paddingHorizontal: 8 },
-  footerLinkText: { color: "#d5b56e", fontSize: 12, textDecorationLine: "underline" },
+  footerLinkText: { color: "#d5b56e", fontSize: 13, textDecorationLine: "underline" },
 });
