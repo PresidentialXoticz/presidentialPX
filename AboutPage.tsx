@@ -1,5 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { colors, fonts, radius } from "./theme";
 
 const coreValues = [
   {
@@ -29,7 +30,7 @@ export default function AboutPage({
   return (
     <>
       <LinearGradient
-        colors={["#10171f", "#1c3438", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.intro}
@@ -48,7 +49,7 @@ export default function AboutPage({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#f4f1e9", "#e6eee9"]}
+        colors={[colors.onyxRaised, colors.onyxRaised]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.story}
@@ -83,7 +84,7 @@ export default function AboutPage({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#173a37", "#1c3b45", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.mission}
@@ -103,7 +104,7 @@ export default function AboutPage({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#f4f1e9", "#e6eee9"]}
+        colors={[colors.onyxRaised, colors.onyxRaised]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.values}
@@ -127,7 +128,7 @@ export default function AboutPage({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#10171f", "#1c3438", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.difference}
@@ -155,7 +156,7 @@ export default function AboutPage({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#173a37", "#1c3b45", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.closing}
@@ -179,7 +180,7 @@ export default function AboutPage({
           >
             <Text style={styles.ctaText}>Explore Our Collection</Text>
             <Text aria-hidden style={styles.ctaArrow}>
-              -&gt;
+              →
             </Text>
           </Pressable>
         </View>
@@ -191,54 +192,54 @@ export default function AboutPage({
 const styles = StyleSheet.create({
   contentWidth: { alignSelf: "center", maxWidth: 1080, width: "100%" },
   intro: { paddingHorizontal: 26, paddingVertical: 84 },
-  eyebrow: { color: "#d5b56e", fontSize: 10, letterSpacing: 2.2, marginBottom: 20 },
+  eyebrow: { color: colors.gold, fontSize: 13, letterSpacing: 2.2, marginBottom: 20, fontFamily: fonts.body },
   heroTitle: {
-    color: "#f2efe7",
-    fontFamily: "Georgia",
+    color: colors.ivory,
+    fontFamily: fonts.heading,
     fontSize: 58,
-    fontWeight: "400",
+    fontWeight: "700",
     lineHeight: 66,
   },
   heroTitleCompact: { fontSize: 42, lineHeight: 49 },
-  heroDescription: { color: "#c2c8bc", fontSize: 16, lineHeight: 27, marginTop: 18, maxWidth: 700 },
+  heroDescription: { color: colors.ivoryMuted, fontSize: 16, lineHeight: 27, marginTop: 18, maxWidth: 700, fontFamily: fonts.body },
   story: { paddingHorizontal: 26, paddingVertical: 82 },
-  sectionEyebrow: { color: "#8a713f", fontSize: 10, letterSpacing: 2.2, marginBottom: 15 },
-  sectionTitle: { color: "#17251e", fontFamily: "Georgia", fontSize: 40, lineHeight: 48 },
+  sectionEyebrow: { color: colors.gold, fontSize: 13, letterSpacing: 2.2, marginBottom: 15, fontFamily: fonts.body },
+  sectionTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 40, lineHeight: 48 },
   storyCopy: { marginTop: 24, maxWidth: 850 },
-  bodyText: { color: "#4e5952", fontSize: 15, lineHeight: 26, marginBottom: 18 },
+  bodyText: { color: colors.ivoryMuted, fontSize: 15, lineHeight: 26, marginBottom: 18, fontFamily: fonts.body },
   italic: { fontStyle: "italic" },
   mission: { paddingHorizontal: 26, paddingVertical: 76 },
   missionInner: { alignSelf: "center", maxWidth: 900, width: "100%" },
-  sectionEyebrowGold: { color: "#d5b56e", fontSize: 10, letterSpacing: 2.2, marginBottom: 14 },
-  missionTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 42, lineHeight: 50 },
+  sectionEyebrowGold: { color: colors.gold, fontSize: 13, letterSpacing: 2.2, marginBottom: 14, fontFamily: fonts.body },
+  missionTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 42, lineHeight: 50 },
   missionTitleCompact: { fontSize: 36, lineHeight: 44 },
-  missionText: { color: "#d4d8d0", fontSize: 16, lineHeight: 28, marginTop: 16 },
+  missionText: { color: colors.ivoryMuted, fontSize: 16, lineHeight: 28, marginTop: 16, fontFamily: fonts.body },
   values: { paddingHorizontal: 26, paddingVertical: 82 },
   valuesRow: {
-    borderTopColor: "#cfc9ba",
+    borderTopColor: colors.line,
     borderTopWidth: 1,
     flexDirection: "row",
     marginTop: 35,
     paddingTop: 18,
   },
   valuesColumn: { flexDirection: "column" },
-  value: { borderRightColor: "#cfc9ba", borderRightWidth: 1, flex: 1, paddingHorizontal: 22 },
+  value: { borderRightColor: colors.line, borderRightWidth: 1, flex: 1, paddingHorizontal: 22 },
   valueCompact: {
-    borderBottomColor: "#cfc9ba",
+    borderBottomColor: colors.line,
     borderBottomWidth: 1,
     borderRightWidth: 0,
     paddingBottom: 22,
     paddingHorizontal: 0,
     paddingTop: 20,
   },
-  valueIndex: { color: "#99804e", fontSize: 10, letterSpacing: 1 },
-  valueTitle: { color: "#17251e", fontFamily: "Georgia", fontSize: 23, lineHeight: 30, marginTop: 16 },
-  valueCopy: { color: "#5c665f", fontSize: 13, lineHeight: 22, marginTop: 10 },
+  valueIndex: { color: colors.gold, fontSize: 13, letterSpacing: 1, fontFamily: fonts.body },
+  valueTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 23, lineHeight: 30, marginTop: 16 },
+  valueCopy: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 22, marginTop: 10, fontFamily: fonts.body },
   difference: { paddingHorizontal: 26, paddingVertical: 82 },
   differenceInner: { alignSelf: "center", maxWidth: 900, width: "100%" },
-  differenceTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 40, lineHeight: 49, maxWidth: 700 },
+  differenceTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 40, lineHeight: 49, maxWidth: 700 },
   differenceTitleCompact: { fontSize: 34, lineHeight: 42 },
-  differenceText: { color: "#c2c8bc", fontSize: 15, lineHeight: 26, marginTop: 18 },
+  differenceText: { color: colors.ivoryMuted, fontSize: 15, lineHeight: 26, marginTop: 18, fontFamily: fonts.body },
   closing: { paddingHorizontal: 26, paddingVertical: 68 },
   closingInner: {
     alignItems: "center",
@@ -249,12 +250,13 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   closingCopy: { maxWidth: 670 },
-  closingTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 44, lineHeight: 54 },
+  closingTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 44, lineHeight: 54 },
   closingTitleCompact: { fontSize: 36, lineHeight: 44 },
-  closingText: { color: "#c2c8bc", fontSize: 14, lineHeight: 24, marginTop: 12 },
+  closingText: { color: colors.ivoryMuted, fontSize: 14, lineHeight: 24, marginTop: 12, fontFamily: fonts.body },
   ctaButton: {
     alignItems: "center",
-    backgroundColor: "#c9a55f",
+    backgroundColor: colors.gold,
+    borderRadius: radius.pill,
     flexDirection: "row",
     gap: 24,
     justifyContent: "space-between",
@@ -263,7 +265,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   ctaButtonCompact: { marginLeft: 0 },
-  ctaText: { color: "#101915", fontSize: 12, fontWeight: "600" },
-  ctaArrow: { color: "#101915", fontSize: 14 },
+  ctaText: { color: colors.onyx, fontSize: 15, fontWeight: "600", fontFamily: fonts.body },
+  ctaArrow: { color: colors.onyx, fontSize: 14, fontFamily: fonts.body },
   closingCompact: { alignItems: "flex-start", flexDirection: "column", gap: 26 },
 });

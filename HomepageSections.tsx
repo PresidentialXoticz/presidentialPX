@@ -2,6 +2,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import type { ComponentRef, MutableRefObject } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { colors, fonts, radius } from "./theme";
 import { useSiteImages, useSiteText } from "./SiteText";
 
 export type HomepageSectionName = "benefits" | "collection" | "closing";
@@ -111,7 +112,7 @@ export default function HomepageSections({
       </View>
 
       <LinearGradient
-        colors={["#f4f1e9", "#e6eee9"]}
+        colors={[colors.onyxRaised, colors.onyxRaised]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.offerSection}
@@ -138,7 +139,7 @@ export default function HomepageSections({
                 <Text style={styles.itemNumber}>{item.number}</Text>
                 <Text style={styles.itemTitle}>{item.title}</Text>
                 <Text style={styles.itemDescription}>{item.description}</Text>
-                <Text style={styles.itemLink}>Explore service  -&gt;</Text>
+                <Text style={styles.itemLink}>Explore service  →</Text>
               </Pressable>
             ))}
           </View>
@@ -146,7 +147,7 @@ export default function HomepageSections({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#111b21", "#1c3438", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.collectionSection}
@@ -173,7 +174,7 @@ export default function HomepageSections({
                 <Text style={styles.collectionNumber}>0{index + 1}</Text>
                 <Text style={styles.collectionItemTitle}>{item.title}</Text>
                 <Text style={styles.collectionItemDetail}>{item.detail}</Text>
-                <Text style={styles.collectionLink}>View custom options  -&gt;</Text>
+                <Text style={styles.collectionLink}>View custom options  →</Text>
               </Pressable>
             ))}
           </View>
@@ -184,14 +185,14 @@ export default function HomepageSections({
           >
             <Text style={styles.collectionButtonText}>{t("collection.button")}</Text>
             <Text aria-hidden style={styles.collectionArrow}>
-              -&gt;
+              →
             </Text>
           </Pressable>
         </View>
       </LinearGradient>
 
       <LinearGradient
-        colors={["#efebe2", "#f6f3ec"]}
+        colors={[colors.onyxRaised, colors.onyxRaised]}
         end={{ x: 1, y: 0 }}
         start={{ x: 0, y: 0 }}
         style={styles.proofSection}
@@ -220,14 +221,22 @@ export default function HomepageSections({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#f4f1e9", "#e6eee9"]}
+        colors={[colors.onyxRaised, colors.onyxRaised]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.storySection}
       >
         <View style={[styles.storyInner, compact && styles.storyInnerCompact]}>
           <View style={styles.storyMark}>
-            <Text style={styles.storyMarkText}>PX</Text>
+            <View style={styles.storyMarkInner}>
+              <Image
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                resizeMode="contain"
+                source={require("./p-leaf-gold.png")}
+                style={styles.storyLogo}
+              />
+            </View>
           </View>
           <View style={styles.storyCopy}>
             <Text style={styles.eyebrow}>A BRAND BUILT TO INCLUDE</Text>
@@ -243,7 +252,7 @@ export default function HomepageSections({
               style={styles.storyLink}
             >
               <Text style={styles.storyLinkText}>Read Our Story</Text>
-              <Text style={styles.storyArrow}>- &gt;</Text>
+              <Text style={styles.storyArrow}>→</Text>
             </Pressable>
           </View>
         </View>
@@ -273,7 +282,7 @@ export default function HomepageSections({
       ) : null}
 
       <LinearGradient
-        colors={["#10171f", "#192d33"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.faqSection}
@@ -308,13 +317,13 @@ export default function HomepageSections({
             style={styles.faqLink}
           >
             <Text style={styles.faqLinkText}>See all services</Text>
-            <Text style={styles.faqToggle}>- &gt;</Text>
+            <Text style={styles.faqToggle}>→</Text>
           </Pressable>
         </View>
       </LinearGradient>
 
       <LinearGradient
-        colors={["#173a37", "#1c3b45", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.closingSection}
@@ -339,7 +348,7 @@ export default function HomepageSections({
           >
             <Text style={styles.closingButtonText}>{t("closing.button")}</Text>
             <Text aria-hidden style={styles.closingArrow}>
-              -&gt;
+              →
             </Text>
           </Pressable>
           <Pressable
@@ -365,12 +374,12 @@ function TrustPoint({ title, detail }: { title: string; detail: string }) {
 }
 
 const styles = StyleSheet.create({
-  gallerySection: { backgroundColor: "#f4f1e9", paddingVertical: 64, paddingHorizontal: 20 },
+  gallerySection: { backgroundColor: colors.onyxRaised, paddingVertical: 64, paddingHorizontal: 20 },
   galleryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 16, marginTop: 24 },
   galleryItem: { width: "31.5%", gap: 8 },
   galleryItemCompact: { width: "100%" },
-  galleryImage: { width: "100%", aspectRatio: 1, borderRadius: 12, backgroundColor: "#e6eee9" },
-  galleryCaption: { fontSize: 15, lineHeight: 22, color: "#33414a" },
+  galleryImage: { width: "100%", aspectRatio: 1, borderRadius: 12, backgroundColor: colors.onyxRaised },
+  galleryCaption: { fontSize: 15, lineHeight: 22, color: colors.ivory, fontFamily: fonts.body },
   contentWidth: { alignSelf: "center", maxWidth: 1080, width: "100%" },
   trustBar: {
     alignSelf: "center",
@@ -384,17 +393,17 @@ const styles = StyleSheet.create({
   },
   trustBarCompact: { justifyContent: "flex-start", paddingHorizontal: 20 },
   trustPoint: { minWidth: 145, paddingHorizontal: 10, paddingVertical: 8 },
-  trustTitle: { color: "#26342f", fontSize: 12, fontWeight: "600" },
-  trustDetail: { color: "#77766e", fontSize: 11, marginTop: 4 },
+  trustTitle: { color: colors.ivory, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
+  trustDetail: { color: colors.ivoryMuted, fontSize: 13, marginTop: 4, fontFamily: fonts.body },
   offerSection: { paddingHorizontal: 26, paddingVertical: 78 },
-  offerIntro: { color: "#5c665f", fontSize: 15, lineHeight: 24, marginTop: 12, maxWidth: 690 },
-  eyebrow: { color: "#8a713f", fontSize: 10, letterSpacing: 2.2, marginBottom: 14 },
-  sectionTitle: { color: "#17251e", fontFamily: "Georgia", fontSize: 42, lineHeight: 50 },
+  offerIntro: { color: colors.ivoryMuted, fontSize: 15, lineHeight: 24, marginTop: 12, maxWidth: 690, fontFamily: fonts.body },
+  eyebrow: { color: colors.gold, fontSize: 13, letterSpacing: 2.2, marginBottom: 14, fontFamily: fonts.body },
+  sectionTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 42, lineHeight: 50 },
   sectionTitleCompact: { fontSize: 34, lineHeight: 41 },
   offerGrid: { flexDirection: "row", flexWrap: "wrap", marginTop: 26 },
   offerGridCompact: { flexDirection: "column" },
   offerItem: {
-    borderTopColor: "#cfc9ba",
+    borderTopColor: colors.line,
     borderTopWidth: 1,
     minHeight: 185,
     paddingHorizontal: 18,
@@ -402,17 +411,17 @@ const styles = StyleSheet.create({
     width: "25%",
   },
   offerItemCompact: { minHeight: 0, paddingHorizontal: 0, width: "100%" },
-  itemNumber: { color: "#99804e", fontSize: 10, letterSpacing: 1 },
-  itemTitle: { color: "#17251e", fontFamily: "Georgia", fontSize: 22, lineHeight: 29, marginTop: 15 },
-  itemDescription: { color: "#5c665f", fontSize: 13, lineHeight: 21, marginTop: 9 },
-  itemLink: { color: "#745c30", fontSize: 11, marginTop: 14 },
+  itemNumber: { color: colors.gold, fontSize: 13, letterSpacing: 1, fontFamily: fonts.body },
+  itemTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 22, lineHeight: 29, marginTop: 15 },
+  itemDescription: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 21, marginTop: 9, fontFamily: fonts.body },
+  itemLink: { color: colors.gold, fontSize: 13, marginTop: 14, fontFamily: fonts.body },
   collectionSection: { paddingHorizontal: 26, paddingVertical: 82 },
-  collectionTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 43, lineHeight: 52, maxWidth: 720 },
-  collectionDescription: { color: "#c2c8bc", fontSize: 14, lineHeight: 23, marginTop: 12, maxWidth: 660 },
+  collectionTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 43, lineHeight: 52, maxWidth: 720 },
+  collectionDescription: { color: colors.ivoryMuted, fontSize: 14, lineHeight: 23, marginTop: 12, maxWidth: 660, fontFamily: fonts.body },
   collectionGrid: { flexDirection: "row", gap: 14, marginTop: 33 },
   collectionGridCompact: { flexDirection: "column" },
   collectionItem: {
-    borderColor: "#52605a",
+    borderColor: colors.line,
     borderRadius: 4,
     borderWidth: 1,
     flex: 1,
@@ -420,14 +429,15 @@ const styles = StyleSheet.create({
     padding: 19,
   },
   collectionItemCompact: { minHeight: 0 },
-  collectionNumber: { color: "#d5b56e", fontSize: 10, letterSpacing: 1 },
-  collectionItemTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 24, marginTop: 16 },
-  collectionItemDetail: { color: "#c2c8bc", fontSize: 12, lineHeight: 19, marginTop: 8 },
-  collectionLink: { color: "#dfc483", fontSize: 11, marginTop: 16 },
+  collectionNumber: { color: colors.gold, fontSize: 13, letterSpacing: 1, fontFamily: fonts.body },
+  collectionItemTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 24, marginTop: 16 },
+  collectionItemDetail: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 19, marginTop: 8, fontFamily: fonts.body },
+  collectionLink: { color: colors.gold, fontSize: 13, marginTop: 16, fontFamily: fonts.body },
   collectionButton: {
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#c9a55f",
+    backgroundColor: colors.gold,
+    borderRadius: radius.pill,
     flexDirection: "row",
     gap: 24,
     justifyContent: "space-between",
@@ -435,21 +445,21 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 18,
   },
-  collectionButtonText: { color: "#101915", fontSize: 12, fontWeight: "600" },
-  collectionArrow: { color: "#101915", fontSize: 14 },
+  collectionButtonText: { color: colors.onyx, fontSize: 15, fontWeight: "600", fontFamily: fonts.body },
+  collectionArrow: { color: colors.onyx, fontSize: 14, fontFamily: fonts.body },
   proofSection: { paddingHorizontal: 26, paddingVertical: 78 },
   proofHeading: { alignSelf: "center", marginBottom: 38, maxWidth: 620, width: "100%" },
-  proofTitle: { color: "#1f2023", fontFamily: "Georgia", fontSize: 38, lineHeight: 46 },
+  proofTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 38, lineHeight: 46 },
   proofTitleCompact: { fontSize: 32, lineHeight: 39 },
-  proofDescription: { color: "#6b675f", fontSize: 15, lineHeight: 24, marginTop: 12 },
+  proofDescription: { color: colors.ivoryMuted, fontSize: 15, lineHeight: 24, marginTop: 12, fontFamily: fonts.body },
   proofGrid: { flexDirection: "row", gap: 20 },
   proofGridCompact: { flexDirection: "column" },
-  proofCard: { backgroundColor: "#f6f3ec", borderRadius: 8, flex: 1, padding: 26 },
+  proofCard: { backgroundColor: colors.onyx, borderColor: colors.line, borderRadius: radius.card, borderWidth: 1, flex: 1, padding: 26 },
   proofCardCompact: { flex: 0, flexBasis: "auto", flexShrink: 0, padding: 22 },
-  proofStat: { color: "#6e1e2b", fontFamily: "Georgia", fontSize: 29, fontWeight: "700" },
-  proofLabel: { color: "#1f2023", fontSize: 15, fontWeight: "600", marginTop: 12 },
-  proofDetail: { color: "#5a5853", fontSize: 13, lineHeight: 21, marginTop: 8 },
-  proofBasis: { color: "#8a867d", fontSize: 11, marginTop: 16 },
+  proofStat: { color: colors.gold, fontFamily: fonts.heading, fontSize: 29, fontWeight: "700" },
+  proofLabel: { color: colors.ivory, fontSize: 15, fontWeight: "600", marginTop: 12, fontFamily: fonts.body },
+  proofDetail: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 21, marginTop: 8, fontFamily: fonts.body },
+  proofBasis: { color: colors.ivoryMuted, fontSize: 13, marginTop: 16, fontFamily: fonts.body },
   storySection: { paddingHorizontal: 26, paddingVertical: 82 },
   storyInner: {
     alignItems: "center",
@@ -462,33 +472,44 @@ const styles = StyleSheet.create({
   storyInnerCompact: { alignItems: "flex-start", flexDirection: "column", gap: 26 },
   storyMark: {
     alignItems: "center",
-    borderColor: "#b6924d",
-    borderRadius: 90,
-    borderWidth: 1,
+    borderColor: colors.gold,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
     height: 180,
     justifyContent: "center",
+    padding: 6,
     width: 180,
   },
-  storyMarkText: { color: "#99804e", fontFamily: "Georgia", fontSize: 48 },
+  storyMarkInner: {
+    alignItems: "center",
+    borderColor: colors.brass,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: "100%",
+    justifyContent: "center",
+    width: "100%",
+  },
+  // Optically centered, like the Customer Creed seal (owner-approved option B).
+  storyLogo: { height: 110, transform: [{ translateX: 2.5 }, { translateY: 6 }], width: 88 },
   storyCopy: { flex: 1, maxWidth: 720 },
-  storyTitle: { color: "#17251e", fontFamily: "Georgia", fontSize: 38, lineHeight: 47 },
+  storyTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 38, lineHeight: 47 },
   storyTitleCompact: { fontSize: 32, lineHeight: 40 },
-  storyDescription: { color: "#5c665f", fontSize: 14, lineHeight: 23, marginTop: 14 },
-  storyLink: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 14, marginTop: 20, minHeight: 40 },
-  storyLinkText: { color: "#735a2e", fontSize: 12, fontWeight: "600" },
-  storyArrow: { color: "#735a2e", fontSize: 13 },
+  storyDescription: { color: colors.ivoryMuted, fontSize: 14, lineHeight: 23, marginTop: 14, fontFamily: fonts.body },
+  storyLink: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 14, marginTop: 20, minHeight: 44 },
+  storyLinkText: { color: colors.gold, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
+  storyArrow: { color: colors.gold, fontSize: 13, fontFamily: fonts.body },
   faqSection: { paddingHorizontal: 26, paddingVertical: 80 },
   faqInner: { alignSelf: "center", maxWidth: 840, width: "100%" },
-  faqTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 42, lineHeight: 50 },
+  faqTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 42, lineHeight: 50 },
   faqTitleCompact: { fontSize: 34, lineHeight: 42 },
   faqList: { marginTop: 20 },
-  faqItem: { borderBottomColor: "#46534f", borderBottomWidth: 1 },
+  faqItem: { borderBottomColor: colors.line, borderBottomWidth: 1 },
   faqQuestion: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: 58, paddingVertical: 14 },
-  faqQuestionText: { color: "#f2efe7", flex: 1, fontSize: 14, fontWeight: "500", paddingRight: 15 },
-  faqToggle: { color: "#d5b56e", fontSize: 20 },
-  faqAnswer: { color: "#c2c8bc", fontSize: 13, lineHeight: 22, paddingBottom: 18, paddingRight: 28 },
-  faqLink: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 14, marginTop: 19, minHeight: 40 },
-  faqLinkText: { color: "#dfc483", fontSize: 12, fontWeight: "600" },
+  faqQuestionText: { color: colors.ivory, flex: 1, fontSize: 14, fontWeight: "500", paddingRight: 15, fontFamily: fonts.body },
+  faqToggle: { color: colors.gold, fontSize: 20, fontFamily: fonts.body },
+  faqAnswer: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 22, paddingBottom: 18, paddingRight: 28, fontFamily: fonts.body },
+  faqLink: { alignItems: "center", alignSelf: "flex-start", flexDirection: "row", gap: 14, marginTop: 19, minHeight: 44 },
+  faqLinkText: { color: colors.gold, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
   closingSection: { paddingHorizontal: 26, paddingVertical: 74 },
   closingInner: {
     alignItems: "center",
@@ -501,20 +522,21 @@ const styles = StyleSheet.create({
   },
   closingInnerCompact: { alignItems: "flex-start", flexDirection: "column", gap: 24 },
   closingCopy: { maxWidth: 650 },
-  closingTitle: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 44, lineHeight: 54 },
+  closingTitle: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 44, lineHeight: 54 },
   closingTitleCompact: { fontSize: 36, lineHeight: 44 },
-  closingDescription: { color: "#c2c8bc", fontSize: 14, lineHeight: 23, marginTop: 10 },
+  closingDescription: { color: colors.ivoryMuted, fontSize: 14, lineHeight: 23, marginTop: 10, fontFamily: fonts.body },
   closingButton: {
     alignItems: "center",
-    backgroundColor: "#c9a55f",
+    backgroundColor: colors.gold,
+    borderRadius: radius.pill,
     flexDirection: "row",
     gap: 24,
     justifyContent: "space-between",
     minHeight: 50,
     paddingHorizontal: 18,
   },
-  closingButtonText: { color: "#101915", fontSize: 12, fontWeight: "600" },
-  closingArrow: { color: "#101915", fontSize: 14 },
-  closingOrderLink: { marginTop: 14, minHeight: 36, justifyContent: "center" },
-  closingOrderText: { color: "#d8dfd5", fontSize: 12 },
+  closingButtonText: { color: colors.onyx, fontSize: 15, fontWeight: "600", fontFamily: fonts.body },
+  closingArrow: { color: colors.onyx, fontSize: 14, fontFamily: fonts.body },
+  closingOrderLink: { marginTop: 14, minHeight: 44, justifyContent: "center" },
+  closingOrderText: { color: colors.gold, fontSize: 15, textDecorationLine: "underline", fontFamily: fonts.body },
 });
