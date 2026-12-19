@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { colors, fonts, radius } from "./theme";
 
 type AnalyticsData = {
   days: number;
@@ -20,6 +21,15 @@ type Request = (path: string, init?: { method?: string; body?: unknown }) => Pro
 
 const number = (value: number | undefined) => Number(value ?? 0).toLocaleString();
 const humanize = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const eventLabels: Record<string, string> = {
+  cta_click: "Button click",
+  navigation: "Menu",
+  page_view: "Page view",
+  form_start: "Form start",
+  inquiry_submit: "Inquiry sent",
+};
+const eventLabel = (value: string) => eventLabels[value] ?? humanize(value);
+const plural = (count: number | undefined, one: string, many: string) => `${number(count)} ${Number(count ?? 0) === 1 ? one : many}`;
 
 export default function WebsiteAnalyticsDashboard({ request }: { request: Request }) {
   const [days, setDays] = useState<7 | 30 | 90>(30);
@@ -89,7 +99,7 @@ export default function WebsiteAnalyticsDashboard({ request }: { request: Reques
           <Text style={styles.sectionTitle}>Navigation and calls to action</Text>
           {data.actions.length ? data.actions.map((item, index) => (
             <View key={`${item.event_type}-${item.action ?? "none"}-${index}`} style={styles.listRow}>
-              <Text style={styles.label}>{humanize(item.event_type)} · {humanize(item.action ?? "other")}</Text>
+              <Text style={styles.label}>{eventLabel(item.event_type)} · {humanize(item.action ?? "other")}</Text>
               <Text style={styles.value}>{number(item.events)} events · {number(item.sessions)} sessions</Text>
             </View>
           )) : <Text style={styles.help}>No navigation or call-to-action activity recorded.</Text>}
@@ -107,7 +117,7 @@ export default function WebsiteAnalyticsDashboard({ request }: { request: Reques
             <View key={item.day} style={styles.listRow}>
               <Text style={styles.label}>{item.day}</Text>
               <Text style={styles.value}>
-                {number(item.sessions)} sessions · {number(item.page_views)} views · {number(item.inquiries_submitted)} inquiries
+                {plural(item.sessions, "session", "sessions")} · {plural(item.page_views, "view", "views")} · {plural(item.inquiries_submitted, "inquiry", "inquiries")}
               </Text>
             </View>
           )) : <Text style={styles.help}>No activity recorded for this period.</Text>}
@@ -126,24 +136,25 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
+// Owner area: Brand Bible website standard (Onyx, gold, Ivory, Lora).
 const styles = StyleSheet.create({
-  card: { backgroundColor: "#fff", borderRadius: 12, padding: 20, gap: 12, width: "100%" },
-  title: { fontSize: 24, fontWeight: "700", color: "#111b21" },
-  help: { fontSize: 15, lineHeight: 22, color: "#33414a" },
+  card: { backgroundColor: colors.onyxRaised, borderColor: colors.line, borderRadius: radius.card, borderWidth: 1, padding: 20, gap: 12, width: "100%" },
+  title: { fontSize: 24, fontWeight: "700", color: colors.gold, fontFamily: fonts.heading },
+  help: { fontSize: 15, lineHeight: 22, color: colors.ivoryMuted, fontFamily: fonts.body },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  choice: { borderWidth: 1, borderColor: "#9aa7ad", borderRadius: 8, padding: 10 },
-  selected: { backgroundColor: "#173a37", borderColor: "#173a37" },
-  choiceText: { color: "#173a37", fontWeight: "600" },
-  selectedText: { color: "#fff", fontWeight: "600" },
-  refresh: { backgroundColor: "#173a37", borderRadius: 8, padding: 10 },
-  refreshText: { color: "#fff", fontWeight: "700" },
-  error: { color: "#a01818", fontSize: 15, lineHeight: 22 },
+  choice: { borderWidth: 1, borderColor: colors.gold, borderRadius: radius.pill, minHeight: 44, justifyContent: "center", paddingHorizontal: 16 },
+  selected: { backgroundColor: colors.gold, borderColor: colors.gold },
+  choiceText: { color: colors.gold, fontWeight: "600", fontSize: 15, fontFamily: fonts.body },
+  selectedText: { color: colors.onyx, fontWeight: "600", fontSize: 15, fontFamily: fonts.body },
+  refresh: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.pill, minHeight: 44, justifyContent: "center", paddingHorizontal: 16 },
+  refreshText: { color: colors.ivory, fontWeight: "600", fontSize: 15, fontFamily: fonts.body },
+  error: { color: colors.error, fontSize: 15, lineHeight: 22, fontFamily: fonts.body },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  metric: { backgroundColor: "#f4f1e9", borderRadius: 8, minWidth: 140, padding: 14, gap: 4 },
-  metricValue: { color: "#173a37", fontSize: 24, fontWeight: "700" },
-  metricLabel: { color: "#33414a", fontSize: 13 },
-  sectionTitle: { color: "#173a37", fontSize: 18, fontWeight: "700", marginTop: 10 },
-  listRow: { borderBottomColor: "#e1e4e3", borderBottomWidth: 1, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, paddingVertical: 8 },
-  label: { color: "#111b21", fontWeight: "600" },
-  value: { color: "#4b5a60" },
+  metric: { backgroundColor: colors.onyx, borderColor: colors.line, borderWidth: 1, borderRadius: radius.field, minWidth: 140, padding: 14, gap: 4 },
+  metricValue: { color: colors.gold, fontSize: 26, fontWeight: "700", fontFamily: fonts.heading },
+  metricLabel: { color: colors.ivoryMuted, fontSize: 14, fontFamily: fonts.body },
+  sectionTitle: { color: colors.gold, fontSize: 18, fontWeight: "700", marginTop: 10, fontFamily: fonts.heading },
+  listRow: { borderBottomColor: colors.line, borderBottomWidth: 1, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, paddingVertical: 10 },
+  label: { color: colors.ivory, fontWeight: "600", fontSize: 15, fontFamily: fonts.body },
+  value: { color: colors.ivoryMuted, fontSize: 15, fontFamily: fonts.body },
 });
