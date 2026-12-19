@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { colors, fonts, radius } from "./theme";
 import type { SiteImage } from "./SiteText";
 import CustomerDashboard from "./CustomerDashboard";
 import WebsiteAnalyticsDashboard from "./WebsiteAnalyticsDashboard";
@@ -133,7 +134,7 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
             autoCorrect={false}
             onChangeText={setToken}
             onSubmitEditing={() => run(load)}
-            placeholder="Access key"
+            placeholder="Access key" placeholderTextColor={colors.mute}
             secureTextEntry
             style={styles.input}
             value={token}
@@ -208,7 +209,7 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
               maxLength={1000}
               multiline
               onChangeText={setPrompt}
-              placeholder="What would you like to change?"
+              placeholder="What would you like to change?" placeholderTextColor={colors.mute}
               style={[styles.input, styles.promptInput]}
               value={prompt}
             />
@@ -291,7 +292,7 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
           accessibilityLabel="Photo caption"
           maxLength={120}
           onChangeText={setCaption}
-          placeholder="Caption for the next photo (optional)"
+          placeholder="Caption for the next photo (optional)" placeholderTextColor={colors.mute}
           style={styles.input}
           value={caption}
         />
@@ -352,7 +353,7 @@ export default function AdminPage({ backendUrl }: { backendUrl: string }) {
         src: `${siteUrl}#preview`,
         title: "Preview of your website",
         onLoad: sendPreview,
-        style: { border: "1px solid #9aa7ad", borderRadius: 12, width: "100%", flex: 1, minHeight: 560, background: "#fff" },
+        style: { border: `1px solid ${colors.line}`, borderRadius: 14, width: "100%", flex: 1, minHeight: 560, background: "#fff" },
       })}
     </View>
   );
@@ -438,38 +439,39 @@ function PhotoRow({
   );
 }
 
+// Owner area: Brand Bible website standard (Onyx, gold, Ivory, Lora).
 const styles = StyleSheet.create({
-  page: { backgroundColor: "#f4f1e9", padding: 16, gap: 16, minHeight: 600, width: "100%" },
+  page: { backgroundColor: colors.onyx, padding: 16, gap: 16, minHeight: 600, width: "100%" },
   topBar: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  topTitle: { fontSize: 22, fontWeight: "700", color: "#111b21" },
+  topTitle: { fontSize: 22, fontWeight: "700", color: colors.gold, fontFamily: fonts.heading },
   split: { flexDirection: "row", gap: 16, alignItems: "flex-start" },
   leftPane: { width: 460 },
   column: { gap: 16, width: "100%" },
   previewPane: { gap: 8, width: "100%", minHeight: 600 },
   previewPaneWide: { flex: 1, height: 820 },
-  previewLabel: { fontSize: 14, fontWeight: "600", color: "#33414a" },
-  card: { backgroundColor: "#ffffff", borderRadius: 12, padding: 20, gap: 12, width: "100%", maxWidth: 760 },
-  title: { fontSize: 24, fontWeight: "700", color: "#111b21" },
-  help: { fontSize: 16, lineHeight: 24, color: "#33414a" },
-  input: { borderWidth: 1, borderColor: "#9aa7ad", borderRadius: 8, padding: 12, fontSize: 16, color: "#111b21", backgroundColor: "#fff" },
+  previewLabel: { fontSize: 14, fontWeight: "600", color: colors.ivoryMuted, fontFamily: fonts.body },
+  card: { backgroundColor: colors.onyxRaised, borderColor: colors.line, borderWidth: 1, borderRadius: radius.card, padding: 20, gap: 12, width: "100%", maxWidth: 760 },
+  title: { fontSize: 24, fontWeight: "700", color: colors.gold, fontFamily: fonts.heading },
+  help: { fontSize: 16, lineHeight: 24, color: colors.ivoryMuted, fontFamily: fonts.body },
+  input: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.field, padding: 12, fontSize: 16, color: colors.ivory, backgroundColor: colors.field, fontFamily: fonts.body },
   promptInput: { minHeight: 96, textAlignVertical: "top" },
-  button: { backgroundColor: "#173a37", borderRadius: 8, paddingVertical: 14, paddingHorizontal: 20, alignItems: "center" },
-  buttonText: { color: "#ffffff", fontSize: 16, fontWeight: "700" },
-  secondary: { borderWidth: 1, borderColor: "#173a37", borderRadius: 8, paddingVertical: 12, paddingHorizontal: 20, alignItems: "center" },
-  secondaryText: { color: "#173a37", fontSize: 16, fontWeight: "600" },
+  button: { backgroundColor: colors.gold, borderRadius: radius.pill, minHeight: 48, justifyContent: "center", paddingVertical: 12, paddingHorizontal: 22, alignItems: "center" },
+  buttonText: { color: colors.onyx, fontSize: 16, fontWeight: "700", fontFamily: fonts.body },
+  secondary: { borderWidth: 1, borderColor: colors.gold, borderRadius: radius.pill, minHeight: 48, justifyContent: "center", paddingVertical: 10, paddingHorizontal: 22, alignItems: "center" },
+  secondaryText: { color: colors.gold, fontSize: 16, fontWeight: "600", fontFamily: fonts.body },
   disabled: { opacity: 0.5 },
-  error: { color: "#a01818", fontSize: 15, lineHeight: 22 },
-  success: { color: "#146c2e", fontSize: 15, lineHeight: 22, fontWeight: "600" },
-  preview: { gap: 10, borderTopWidth: 1, borderTopColor: "#d7dcde", paddingTop: 12 },
-  change: { gap: 4, backgroundColor: "#f4f1e9", borderRadius: 8, padding: 12 },
-  before: { color: "#5b676e", fontSize: 15 },
-  after: { color: "#111b21", fontSize: 16, fontWeight: "600" },
+  error: { color: colors.error, fontSize: 15, lineHeight: 22, fontFamily: fonts.body },
+  success: { color: "#8FD19E", fontSize: 15, lineHeight: 22, fontWeight: "600", fontFamily: fonts.body },
+  preview: { gap: 10, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12 },
+  change: { gap: 4, backgroundColor: colors.onyx, borderColor: colors.line, borderWidth: 1, borderRadius: radius.field, padding: 12 },
+  before: { color: colors.mute, fontSize: 15, fontFamily: fonts.body },
+  after: { color: colors.ivory, fontSize: 16, fontWeight: "600", fontFamily: fonts.body },
   row: { flexDirection: "row", gap: 12, flexWrap: "wrap" },
   photoRow: { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" },
   photoInfo: { flex: 1, minWidth: 120, gap: 2 },
-  thumb: { width: 72, height: 72, borderRadius: 8, backgroundColor: "#e6eee9" },
+  thumb: { width: 72, height: 72, borderRadius: radius.field, backgroundColor: colors.field },
   group: { gap: 10, marginTop: 8 },
-  groupTitle: { fontSize: 18, fontWeight: "700", color: "#173a37" },
+  groupTitle: { fontSize: 18, fontWeight: "700", color: colors.gold, fontFamily: fonts.heading },
   field: { gap: 6 },
-  label: { fontSize: 14, fontWeight: "600", color: "#33414a" },
+  label: { fontSize: 14, fontWeight: "600", color: colors.ivoryMuted, fontFamily: fonts.body },
 });

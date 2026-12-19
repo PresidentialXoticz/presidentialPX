@@ -44,7 +44,7 @@ export default function App() {
   const isAdmin = typeof window !== "undefined" && window.location.hash === "#admin";
   if (isAdmin) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#f4f1e9" }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#0B0B0B" }}>
         <ScrollView>
           <AdminPage backendUrl={backendUrl} />
         </ScrollView>
