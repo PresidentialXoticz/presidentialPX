@@ -38,7 +38,6 @@ export default function PrivacyChoicesPrompt({
 
 const styles = StyleSheet.create({
   prompt: {
-    alignSelf: "center",
     backgroundColor: colors.onyxRaised,
     borderColor: colors.gold,
     borderRadius: radius.card,
@@ -46,6 +45,7 @@ const styles = StyleSheet.create({
     bottom: 12,
     elevation: 8,
     left: 12,
+    marginHorizontal: "auto",
     maxWidth: 720,
     padding: 20,
     position: "absolute",
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: "center",
     minHeight: 44,
-    minWidth: 150,
+    width: 170,
     paddingHorizontal: 20,
   },
   accept: { backgroundColor: colors.gold },
