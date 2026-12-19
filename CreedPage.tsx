@@ -110,8 +110,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: "100%",
   },
-  logo: { height: 80, width: 64 },
-  logoCompact: { height: 66, width: 53 },
+  // Optical centering: the P leaf's weight (bowl and leaves) sits high and left
+  // of its outline, so it is nudged about halfway from its outline's center
+  // toward its visual center. Owner-reviewed (option B).
+  logo: { height: 80, transform: [{ translateX: 1.8 }, { translateY: 4.4 }], width: 64 },
+  logoCompact: { height: 66, transform: [{ translateX: 1.5 }, { translateY: 3.6 }], width: 53 },
   wordmark: {
     color: colors.gold,
     fontFamily: fonts.heading,
