@@ -14,6 +14,7 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
+import { colors, fonts, radius } from "./theme";
 
 const orderTypes = [
   "DTF Graphic Printing",
@@ -283,7 +284,7 @@ export default function OrderPage({
   return (
     <>
       <LinearGradient
-        colors={["#10171f", "#1c3438", "#253449"]}
+        colors={[colors.onyx, colors.onyx]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.intro}
@@ -299,7 +300,7 @@ export default function OrderPage({
       </LinearGradient>
 
       <LinearGradient
-        colors={["#f4f1e9", "#e6eee9"]}
+        colors={[colors.onyxRaised, colors.onyxRaised]}
         end={{ x: 1, y: 1 }}
         start={{ x: 0, y: 0 }}
         style={styles.formSection}
@@ -316,6 +317,7 @@ export default function OrderPage({
 
           <View style={styles.formRow}>
             <FormField
+              inRow
               autoComplete="name"
               label="Full Name"
               maxLength={100}
@@ -324,6 +326,7 @@ export default function OrderPage({
               value={fields.name}
             />
             <FormField
+              inRow
               autoComplete="email"
               keyboardType="email-address"
               label="Email Address"
@@ -336,6 +339,7 @@ export default function OrderPage({
 
           <View style={styles.formRow}>
             <FormField
+              inRow
               autoComplete="tel"
               keyboardType="phone-pad"
               label="Phone Number"
@@ -343,7 +347,7 @@ export default function OrderPage({
               onChangeText={(value) => updateField("phone", value)}
               value={fields.phone}
             />
-            <View style={styles.formGroup}>
+            <View style={[styles.formGroup, styles.formRowItem]}>
               <Text style={styles.label}>
                 Order Type <Text style={styles.required}>*</Text>
               </Text>
@@ -367,6 +371,7 @@ export default function OrderPage({
 
           <View style={styles.formRow}>
             <FormField
+              inRow
               autoCapitalize="sentences"
               label="Item / Garment Type"
               maxLength={120}
@@ -375,6 +380,7 @@ export default function OrderPage({
               value={fields.garment}
             />
             <FormField
+              inRow
               keyboardType="number-pad"
               label="Quantity"
               maxLength={6}
@@ -385,6 +391,7 @@ export default function OrderPage({
 
           <View style={styles.formRow}>
             <FormField
+              inRow
               label="Garment Color"
               maxLength={80}
               onChangeText={(value) => updateField("color", value)}
@@ -392,6 +399,7 @@ export default function OrderPage({
               value={fields.color}
             />
             <FormField
+              inRow
               label="Size(s) Needed"
               maxLength={120}
               onChangeText={(value) => updateField("size", value)}
@@ -440,8 +448,8 @@ export default function OrderPage({
             <Switch
               accessibilityLabel="This is a rush order"
               onValueChange={(value) => updateField("rush", value)}
-              thumbColor={fields.rush ? "#f4f1e9" : undefined}
-              trackColor={{ false: "#cfc9ba", true: "#6e1e2b" }}
+              thumbColor={fields.rush ? colors.onyx : colors.ivoryMuted}
+              trackColor={{ false: colors.line, true: colors.gold }}
               value={fields.rush}
             />
             <Text style={styles.rushLabel}>This is a rush order</Text>
@@ -511,10 +519,11 @@ function FormField({
   label,
   required = false,
   multiline = false,
+  inRow = false,
   ...inputProps
-}: TextInputProps & { label: string; required?: boolean }) {
+}: TextInputProps & { label: string; required?: boolean; inRow?: boolean }) {
   return (
-    <View style={styles.formGroup}>
+    <View style={[styles.formGroup, inRow && styles.formRowItem]}>
       <Text style={styles.label}>
         {label} {required ? <Text style={styles.required}>*</Text> : null}
       </Text>
@@ -522,7 +531,7 @@ function FormField({
         {...inputProps}
         accessibilityLabel={required ? `${label} required` : label}
         multiline={multiline}
-        placeholderTextColor="#8a867d"
+        placeholderTextColor={colors.mute}
         style={[styles.input, multiline && styles.textarea]}
       />
     </View>
@@ -532,59 +541,63 @@ function FormField({
 const styles = StyleSheet.create({
   intro: { paddingHorizontal: 26, paddingVertical: 68 },
   contentWidth: { alignSelf: "center", maxWidth: 720, width: "100%" },
-  eyebrow: { color: "#d5b56e", fontSize: 10, letterSpacing: 2.2, marginBottom: 14 },
-  title: { color: "#f2efe7", fontFamily: "Georgia", fontSize: 44, lineHeight: 53 },
+  eyebrow: { color: colors.gold, fontSize: 13, letterSpacing: 2.2, marginBottom: 14, fontFamily: fonts.body },
+  title: { color: colors.ivory, fontFamily: fonts.heading, fontWeight: "700", fontSize: 44, lineHeight: 53 },
   titleCompact: { fontSize: 34, lineHeight: 42 },
-  introText: { color: "#c2c8bc", fontSize: 15, lineHeight: 25, marginTop: 12, maxWidth: 600 },
+  introText: { color: colors.ivoryMuted, fontSize: 15, lineHeight: 25, marginTop: 12, maxWidth: 600, fontFamily: fonts.body },
   formSection: { alignItems: "center", paddingHorizontal: 18, paddingVertical: 48 },
   formCard: {
-    backgroundColor: "#f9f7f1",
-    borderRadius: 8,
+    backgroundColor: colors.onyxRaised,
+    borderColor: colors.line,
+    borderRadius: radius.card,
+    borderWidth: 1,
     maxWidth: 720,
     padding: 30,
     width: "100%",
   },
   configNotice: {
-    backgroundColor: "#f1e5d1",
-    borderLeftColor: "#b0904f",
+    backgroundColor: colors.onyx,
+    borderLeftColor: colors.gold,
     borderLeftWidth: 3,
     marginBottom: 22,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  configNoticeTitle: { color: "#332c20", fontSize: 14, fontWeight: "600" },
-  configNoticeText: { color: "#514a3e", fontSize: 13, lineHeight: 20, marginTop: 3 },
-  formRow: { flexDirection: "row", gap: 16 },
-  formRowCompact: { flexDirection: "column", gap: 0 },
-  formGroup: { flex: 1, marginBottom: 16, minWidth: 0 },
-  label: { color: "#292a2d", fontSize: 14, fontWeight: "600", marginBottom: 6 },
-  required: { color: "#6e1e2b" },
+  configNoticeTitle: { color: colors.ivory, fontSize: 14, fontWeight: "600", fontFamily: fonts.body },
+  configNoticeText: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 20, marginTop: 3, fontFamily: fonts.body },
+  // Pairs sit side by side on computers and wrap to one column on phones.
+  formRow: { columnGap: 16, flexDirection: "row", flexWrap: "wrap" },
+  formGroup: { marginBottom: 16 },
+  formRowItem: { flexBasis: 260, flexGrow: 1, minWidth: 0 },
+  label: { color: colors.ivory, fontSize: 14, fontWeight: "600", marginBottom: 6, fontFamily: fonts.body },
+  required: { color: colors.gold },
   input: {
-    backgroundColor: "#ffffff",
-    borderColor: "#dad5c9",
+    backgroundColor: colors.field,
+    borderColor: colors.line,
     borderRadius: 8,
     borderWidth: 1,
-    color: "#1f2023",
+    color: colors.ivory,
     fontSize: 15,
     minHeight: 48,
     paddingHorizontal: 14,
     paddingVertical: 11,
     width: "100%",
+    fontFamily: fonts.body,
   },
   textarea: { minHeight: 118, textAlignVertical: "top" },
   pickerWrap: {
-    backgroundColor: "#ffffff",
-    borderColor: "#dad5c9",
+    backgroundColor: colors.field,
+    borderColor: colors.line,
     borderRadius: 8,
     borderWidth: 1,
     minHeight: 48,
     overflow: "hidden",
   },
-  picker: { color: "#1f2023", height: 48, width: "100%" },
+  picker: { color: colors.ivory, height: 48, width: "100%" },
   fileUpload: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#c9c2b4",
+    backgroundColor: colors.field,
+    borderColor: colors.line,
     borderRadius: 8,
     borderStyle: "dashed",
     borderWidth: 2,
@@ -592,44 +605,44 @@ const styles = StyleSheet.create({
   },
   fileButton: {
     alignItems: "center",
-    borderColor: "#b0904f",
-    borderRadius: 6,
+    borderColor: colors.gold,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    minHeight: 42,
+    minHeight: 44,
     justifyContent: "center",
     paddingHorizontal: 16,
   },
-  fileButtonText: { color: "#332c20", fontSize: 13, fontWeight: "600" },
-  fileName: { color: "#3f403e", fontSize: 13, marginTop: 10, maxWidth: "100%" },
-  fileHint: { color: "#77736c", fontSize: 12, lineHeight: 18, marginTop: 6, textAlign: "center" },
-  errorText: { color: "#8a2634", fontSize: 12, marginTop: 6 },
-  characterCount: { color: "#77736c", fontSize: 11, marginTop: 4, textAlign: "right" },
+  fileButtonText: { color: colors.gold, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
+  fileName: { color: colors.ivory, fontSize: 13, marginTop: 10, maxWidth: "100%", fontFamily: fonts.body },
+  fileHint: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 18, marginTop: 6, textAlign: "center", fontFamily: fonts.body },
+  errorText: { color: colors.error, fontSize: 13, marginTop: 6, fontFamily: fonts.body },
+  characterCount: { color: colors.ivoryMuted, fontSize: 13, marginTop: 4, textAlign: "right", fontFamily: fonts.body },
   rushRow: { alignItems: "center", flexDirection: "row", gap: 10, marginBottom: 8 },
-  rushLabel: { color: "#303136", fontSize: 14 },
+  rushLabel: { color: colors.ivory, fontSize: 14, fontFamily: fonts.body },
   honeypot: { height: 0, left: -10000, opacity: 0, pointerEvents: "none", position: "absolute", width: 1 },
   privacyNotice: {
-    backgroundColor: "#f1eee6",
-    borderLeftColor: "#b0904f",
+    backgroundColor: colors.onyx,
+    borderLeftColor: colors.gold,
     borderLeftWidth: 3,
     marginTop: 18,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  privacyNoticeTitle: { color: "#292a2d", fontSize: 13, fontWeight: "600" },
-  privacyLink: { alignSelf: "flex-start", marginTop: 8, minHeight: 24, justifyContent: "center" },
-  privacyLinkText: { color: "#6e1e2b", fontSize: 12, fontWeight: "600", textDecorationLine: "underline" },
+  privacyNoticeTitle: { color: colors.ivory, fontSize: 13, fontWeight: "600", fontFamily: fonts.body },
+  privacyLink: { alignSelf: "flex-start", marginTop: 8, minHeight: 44, justifyContent: "center" },
+  privacyLinkText: { color: colors.gold, fontSize: 13, fontWeight: "600", textDecorationLine: "underline", fontFamily: fonts.body },
   submitButton: {
     alignItems: "center",
-    backgroundColor: "#6e1e2b",
-    borderRadius: 8,
+    backgroundColor: colors.gold,
+    borderRadius: radius.pill,
     justifyContent: "center",
     marginTop: 12,
     minHeight: 54,
     paddingHorizontal: 16,
   },
   submitDisabled: { opacity: 0.5 },
-  submitText: { color: "#f9f7f1", fontSize: 15, fontWeight: "600", textAlign: "center" },
-  statusText: { color: "#253449", fontSize: 13, lineHeight: 20, marginTop: 14, textAlign: "center" },
-  privacyNote: { color: "#6f6b64", fontSize: 12, lineHeight: 18, marginTop: 16, textAlign: "center" },
-  footnote: { color: "#77736c", fontSize: 12, lineHeight: 18, marginTop: 12, textAlign: "center" },
+  submitText: { color: colors.onyx, fontSize: 15, fontWeight: "600", textAlign: "center", fontFamily: fonts.body },
+  statusText: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 20, marginTop: 14, textAlign: "center", fontFamily: fonts.body },
+  privacyNote: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 18, marginTop: 16, textAlign: "center", fontFamily: fonts.body },
+  footnote: { color: colors.ivoryMuted, fontSize: 13, lineHeight: 18, marginTop: 12, textAlign: "center", fontFamily: fonts.body },
 });
